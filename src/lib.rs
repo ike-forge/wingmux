@@ -56,7 +56,8 @@ struct Cli {
     socket: Option<String>,
 }
 
-/// Parse CLI args. Returns [`Cli`]; `--help`/`-h` prints usage and exits 0.
+/// Parse CLI args. Returns [`Cli`]; `--help`/`-h` prints usage and
+/// `--version`/`-V` the version, then exit 0.
 fn parse_cli() -> Result<Cli> {
     let mut cli = Cli::default();
     let mut args = std::env::args().skip(1).peekable();
@@ -64,6 +65,10 @@ fn parse_cli() -> Result<Cli> {
         match arg.as_str() {
             "--help" | "-h" => {
                 print_usage();
+                std::process::exit(0);
+            }
+            "--version" | "-V" => {
+                println!("wingmux {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
             "--config" => {
@@ -102,7 +107,7 @@ fn print_usage() {
     eprintln!(
         "wingmux — a control centre for supervising coding agents\n\
          \n\
-         usage: wingmux [--config <path>] [--config-dump] [--help]\n\
+         usage: wingmux [--config <path>] [--config-dump] [--help] [--version]\n\
          \x20      | wingmux hook <Event> [--socket <name>]\n\
          \n\
          \x20 --config <path>  read this file last, on top of the config\n\
@@ -122,7 +127,8 @@ fn print_usage() {
          \x20                  automatically in the generated hook commands\n\
          \x20                  via $WINGMUX_TMUX_SOCKET, not meant to be\n\
          \x20                  passed by hand\n\
-         \x20 -h, --help       show this help"
+         \x20 -h, --help       show this help\n\
+         \x20 -V, --version    print the version"
     );
 }
 
