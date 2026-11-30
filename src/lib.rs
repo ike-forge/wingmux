@@ -163,6 +163,11 @@ fn real_main() -> Result<()> {
         Some(ref p) => config::Config::load_from(&cwd, Some(p))?,
         None => config::Config::load()?,
     };
+    let argument = cli
+        .config
+        .clone()
+        .or_else(|| std::env::var_os("WINGMUX_CONFIG").map(PathBuf::from));
+    let watch = config::ConfigWatch::new(&cwd, argument.as_deref(), &cfg.theme);
 
     // `--config-dump`: effective values + which layer each came from.
     if cli.dump {
@@ -212,7 +217,7 @@ fn real_main() -> Result<()> {
         // or non-interactive launch that `should_wrap` declined to wrap.
         None => log::warn!("no tmux around us and no terminal to start one in"),
     }
-    app::run(cfg, theme, tmux)
+    app::run(cfg, theme, tmux, watch)
 }
 
 /// Should this process re-launch itself inside tmux?

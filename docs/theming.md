@@ -31,6 +31,9 @@ you opened with. The pick is written to the `theme = ...` line of
 `~/.config/wingmux/config.toml`, leaving the rest of the file as it was.
 A repository `.wingmux.toml` or `--config` that sets `theme` still wins.
 
+Edits from outside (an editor, a theme switcher) to the `theme` key or to the
+active theme's file are picked up live.
+
 `NO_COLOR` (present and non-empty) switches to a monochrome render — every
 role resolves to the terminal default; the UI stays readable because meaning
 is carried by symbols, labels and position, not by colour.

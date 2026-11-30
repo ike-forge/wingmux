@@ -742,6 +742,8 @@ impl ConfirmAction {
 pub struct App {
     pub cfg: Config,
     pub theme: Theme,
+    /// `None` in headless tests, which have no files to follow.
+    config_watch: Option<crate::config::ConfigWatch>,
     pub tmux: Option<Tmux>,
     /// The tree's pane holds the keyboard. Follows terminal focus events;
     /// the panels dim their frame when it is false.
@@ -987,6 +989,7 @@ impl App {
             borrowed: None,
             cfg,
             theme,
+            config_watch: None,
             tmux,
             focused: true,
             state: State::default(),
@@ -4273,6 +4276,7 @@ impl App {
         // frame, and retrying a failing dock ~90 times a second.
         self.last_poll = Instant::now();
         self.reap_tool();
+        self.reload_config();
         // Independent of tmux (and of its own cadence) — the tree draws
         // the dirty flag whether or not a session exists.
         self.poll_worktree_state(false);
@@ -5340,7 +5344,12 @@ impl App {
             .find(|(k, _)| k == "theme")
             .map(|(_, layer)| *layer)
             .filter(|l| ![crate::config::LAYER_DEFAULTS, crate::config::LAYER_USER].contains(l));
-        match crate::config::save_theme(&name) {
+        let saved = crate::config::save_theme(&name);
+        // Our own write: reloading it would undo a pick a higher layer shadows.
+        if let Some(watch) = &mut self.config_watch {
+            watch.sync(&name);
+        }
+        match saved {
             Err(e) => {
                 log::warn!("save theme '{name}': {e}");
                 self.notify_err(format!("theme '{name}' (not saved: {e})"));
@@ -5373,6 +5382,59 @@ impl App {
             Ok(t) => self.theme = t,
             Err(e) => log::warn!("restore theme '{}' failed: {e}", name),
         }
+    }
+
+    // ------------------------------------------------------ live config
+
+    /// Pick up edits to the config layers and the theme file. Only settings
+    /// read afresh on each use go live; the rest shaped the tree, or panes
+    /// already running, at startup. Waits for `Normal`: the pickers hold
+    /// indices into the messages and the theme being previewed.
+    fn reload_config(&mut self) {
+        if !matches!(self.mode, Mode::Normal) {
+            return;
+        }
+        let Some(watch) = &mut self.config_watch else {
+            return;
+        };
+        if !watch.changed(&self.cfg.theme) {
+            return;
+        }
+        let new = match watch.load() {
+            Ok(c) => c,
+            Err(e) => {
+                log::warn!("config reload: {e}");
+                self.notify_err(format!("config not reloaded: {e}"));
+                return;
+            }
+        };
+        for d in &new.diagnostics {
+            log::warn!("config diagnostic: {d}");
+        }
+        if let Some(d) = new.diagnostics.first()
+            && new.diagnostics != self.cfg.diagnostics
+        {
+            self.notify_err(format!("config: {d}"));
+        }
+        // The name is taken even when the theme fails to load, so the watch
+        // follows its file and a theme written after the config still lands.
+        self.cfg.theme = new.theme;
+        self.cfg.sources = new.sources;
+        self.cfg.diagnostics = new.diagnostics;
+        self.cfg.icons = new.icons;
+        self.cfg.preview = new.preview;
+        self.cfg.messages = new.messages;
+        self.cfg.confirm_on_delete = new.confirm_on_delete;
+        self.cfg.poll_interval_ms = new.poll_interval_ms;
+        let truecolor = crate::theme::supports_truecolor();
+        match crate::theme::load(&self.cfg.theme, truecolor) {
+            Ok(t) => self.theme = t,
+            Err(e) => {
+                log::warn!("theme reload '{}': {e}", self.cfg.theme);
+                self.notify_err(format!("theme '{}': {e}", self.cfg.theme));
+            }
+        }
+        log::info!("config reloaded: theme={}", self.theme.name);
     }
 
     // -------------------------------------------------- preview scrolling
@@ -5985,8 +6047,9 @@ pub fn scope_for(cfg: &Config, cwd: &std::path::Path) -> PathBuf {
     crate::util::normalize_path(&p)
 }
 
-pub fn run(cfg: Config, theme: Theme, tmux: Tmux) -> Result<()> {
+pub fn run(cfg: Config, theme: Theme, tmux: Tmux, watch: crate::config::ConfigWatch) -> Result<()> {
     let mut app = App::new(cfg, theme, Some(tmux));
+    app.config_watch = Some(watch);
     app.interactive_boot = true;
     app.auto_fetch = app.cfg.sync.fetch_on_startup;
     if app.cfg.defaults.agent_hooks {
@@ -10459,6 +10522,104 @@ mod tests {
             modifiers: KeyModifiers::NONE,
         });
         assert_eq!(app.help_scroll, 0);
+    }
+
+    // ---- live config ----
+
+    /// Headless app watching the fresh XDG config; `text` is its config.toml.
+    fn app_watching(cwd: &Path, text: &str) -> App {
+        write_config(text);
+        let cfg = Config::load_from(cwd, None).unwrap();
+        let mut app = app_with_repositories(1);
+        app.config_watch = Some(crate::config::ConfigWatch::new(cwd, None, &cfg.theme));
+        app.theme = theme::load(&cfg.theme, true).unwrap();
+        app.cfg = cfg;
+        app
+    }
+
+    fn write_config(text: &str) {
+        std::fs::create_dir_all(crate::util::themes_dir()).unwrap();
+        std::fs::write(crate::util::config_path(), text).unwrap();
+    }
+
+    #[test]
+    fn poll_picks_up_an_edited_config() {
+        crate::util::testutil::with_fresh_xdg(|| {
+            let cwd = tempfile::TempDir::new().unwrap();
+            let mut app = app_watching(cwd.path(), "theme = \"dracula\"\n");
+            write_config("theme = \"gruvbox\"\nconfirm_on_delete = false\n");
+            app.poll();
+            assert_eq!(app.theme.name, "gruvbox");
+            assert!(!app.cfg.confirm_on_delete);
+        });
+    }
+
+    /// vimify names the theme before it writes the theme's file.
+    #[test]
+    fn poll_follows_the_theme_file() {
+        crate::util::testutil::with_fresh_xdg(|| {
+            let cwd = tempfile::TempDir::new().unwrap();
+            let mut app = app_watching(cwd.path(), "theme = \"dracula\"\n");
+            write_config("theme = \"vimify\"\n");
+            app.poll();
+            assert_eq!(app.theme.name, "dracula", "missing file keeps the theme");
+
+            let file = |src: &str| {
+                let text = src.replacen("name = \"", "name = \"vimify-", 1);
+                std::fs::write(theme::user_path("vimify"), text).unwrap();
+            };
+            file(include_str!("../themes/gruvbox.toml"));
+            app.poll();
+            assert_eq!(app.theme.name, "vimify-gruvbox");
+            file(include_str!("../themes/ansi.toml"));
+            app.poll();
+            assert_eq!(app.theme.name, "vimify-ansi");
+        });
+    }
+
+    #[test]
+    fn a_broken_config_keeps_the_running_one() {
+        crate::util::testutil::with_fresh_xdg(|| {
+            let cwd = tempfile::TempDir::new().unwrap();
+            let mut app = app_watching(cwd.path(), "theme = \"gruvbox\"\n");
+            write_config("theme = \"dra");
+            app.poll();
+            assert_eq!(app.theme.name, "gruvbox");
+            write_config("theme = \"dracula\"\n");
+            app.poll();
+            assert_eq!(app.theme.name, "dracula", "and recovers");
+        });
+    }
+
+    #[test]
+    fn a_reload_waits_for_the_picker() {
+        crate::util::testutil::with_fresh_xdg(|| {
+            let cwd = tempfile::TempDir::new().unwrap();
+            let mut app = app_watching(cwd.path(), "theme = \"dracula\"\n");
+            app.open_theme_picker();
+            write_config("theme = \"gruvbox\"\n");
+            app.poll();
+            assert_eq!(app.theme.name, "dracula");
+            app.on_key(key(KeyCode::Esc, false));
+            app.poll();
+            assert_eq!(app.theme.name, "gruvbox");
+        });
+    }
+
+    #[test]
+    fn a_shadowed_pick_survives_its_own_write() {
+        crate::util::testutil::with_fresh_xdg(|| {
+            let cwd = tempfile::TempDir::new().unwrap();
+            std::fs::write(cwd.path().join(".wingmux.toml"), "theme = \"dracula\"\n").unwrap();
+            let mut app = app_watching(cwd.path(), "");
+            app.open_theme_picker();
+            app.on_key(key(KeyCode::End, false));
+            app.on_key(key(KeyCode::Enter, false));
+            let picked = app.theme.name.clone();
+            assert_ne!(picked, "dracula");
+            app.poll();
+            assert_eq!(app.theme.name, picked);
+        });
     }
 
     // ---- M8.4c — theme picker ----

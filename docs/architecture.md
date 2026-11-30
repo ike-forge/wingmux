@@ -1462,6 +1462,14 @@ duplication docking exists to end.
 
 ## Configuration
 
+- **Config reloads by polling mtimes**, each tick: a few `stat`s, and a parse
+  only on change. Live: `theme` (and its file), `[icons]`, `[preview]`,
+  `[[messages]]`, `confirm_on_delete`, `poll_interval_ms`, all read afresh on
+  use. Everything else shaped the tree or running panes at startup and waits
+  for a restart. A file that does not parse keeps the running config, and a
+  theme that does not load keeps the current one, so a half-written save never
+  flashes the defaults. Reload waits for `Normal` mode, where no picker holds
+  an index into what would change.
 - **Config layering**: defaults ← user config (config.toml) ←
   `.wingmux.toml` ← `.wingmux.local.toml` (gitignored sibling) ← the
   file named by `--config <path>` / `WINGMUX_CONFIG`. Merge is key by key: maps
