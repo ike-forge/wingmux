@@ -1400,6 +1400,78 @@ fn find_repository_dir(cwd: &Path) -> Option<PathBuf> {
     None
 }
 
+type Stamp = Option<(std::time::SystemTime, u64, u64)>;
+
+/// Polled rather than inotify: a few `stat`s per tick need no dependency, and
+/// survive rename-over-target saves and symlinked dotfiles.
+pub struct ConfigWatch {
+    cwd: PathBuf,
+    argument: Option<PathBuf>,
+    seen: Vec<(PathBuf, Stamp)>,
+}
+
+impl ConfigWatch {
+    pub fn new(cwd: &Path, argument: Option<&Path>, theme: &str) -> ConfigWatch {
+        let mut watch = ConfigWatch {
+            cwd: cwd.to_path_buf(),
+            argument: argument.map(Path::to_path_buf),
+            seen: Vec::new(),
+        };
+        watch.sync(theme);
+        watch
+    }
+
+    /// Take the files as they are now for already loaded.
+    pub fn sync(&mut self, theme: &str) {
+        self.seen = self.stamps(theme);
+    }
+
+    /// Did a layer, or the file of `theme`, change since the last look?
+    pub fn changed(&mut self, theme: &str) -> bool {
+        let now = self.stamps(theme);
+        let changed = now != self.seen;
+        self.seen = now;
+        changed
+    }
+
+    /// Unlike [`Config::load_from`], a layer that does not parse is an error:
+    /// a half-typed file must not reset a running dashboard to the defaults.
+    pub fn load(&self) -> Result<Config> {
+        for path in self.layers() {
+            if path.exists() {
+                parse_layer(&path)
+                    .map_err(|e| Error::Config(format!("{}: {e}", path.display())))?;
+            }
+        }
+        Config::load_from(&self.cwd, self.argument.as_deref())
+    }
+
+    fn layers(&self) -> Vec<PathBuf> {
+        let mut paths = vec![crate::util::config_path()];
+        if let Some(dir) = find_repository_dir(&self.cwd) {
+            paths.push(dir.join(".wingmux.toml"));
+            paths.push(dir.join(".wingmux.local.toml"));
+        }
+        paths.extend(self.argument.clone());
+        paths
+    }
+
+    fn stamps(&self, theme: &str) -> Vec<(PathBuf, Stamp)> {
+        use std::os::unix::fs::MetadataExt;
+        let mut paths = self.layers();
+        paths.push(crate::theme::user_path(theme));
+        paths
+            .into_iter()
+            .map(|p| {
+                let stamp = std::fs::metadata(&p)
+                    .ok()
+                    .and_then(|m| Some((m.modified().ok()?, m.len(), m.ino())));
+                (p, stamp)
+            })
+            .collect()
+    }
+}
+
 /// Merge `layer` into `merged` key by key: maps merge deeply (per subkey),
 /// lists and scalars replace (the higher layer wins). Records the winning
 /// layer per dotted key for `--config-dump`. User-only keys

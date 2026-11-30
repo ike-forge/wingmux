@@ -8,10 +8,16 @@ to start editing. Two comment styles tell the two kinds apart: `#key = value` (n
 space after the hash) is a real default — uncommenting it as-is is a no-op —
 while `# text` is prose, or an example with no default behind it
 (`[[repositories]]`). Section headers like `[preview]` are left active so
-uncommenting a single key under one is enough. Example, uncommented:
+uncommenting a single key under one is enough.
+
+Edits to `theme`, `[icons]`, `[preview]`, `[[messages]]`, `confirm_on_delete`
+and `poll_interval_ms` apply to a running Wingmux, in any layer; other settings
+need a restart. A file that does not parse leaves the running config in place.
+
+Example, uncommented:
 
 ```toml
-theme = "catppuccin-mocha"  # 7 built-ins; ctrl-t switches live (saved to state)
+theme = "catppuccin-mocha"  # 7 built-ins; ctrl-t switches live (saved here)
 poll_interval_ms = 500       # status/preview refresh
 confirm_on_delete = true
 lazygit = "lazygit"          # what ctrl-g runs beside the tree; hidden from the bar when not on PATH

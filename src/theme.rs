@@ -432,8 +432,13 @@ pub fn load_with(name: &str, truecolor: bool, monochrome: bool) -> Result<Theme>
     resolve_theme(file, truecolor, monochrome)
 }
 
+/// Where a user theme called `name` lives, whether or not it exists.
+pub fn user_path(name: &str) -> std::path::PathBuf {
+    crate::util::themes_dir().join(format!("{name}.toml"))
+}
+
 fn load_file(name: &str) -> Result<ThemeFile> {
-    let user_path = crate::util::themes_dir().join(format!("{name}.toml"));
+    let user_path = user_path(name);
     if let Some(content) = read_if_exists(&user_path)? {
         return parse_theme(&content, &user_path);
     }
