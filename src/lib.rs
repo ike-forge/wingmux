@@ -14,6 +14,7 @@ pub mod discovery;
 pub mod dock;
 pub mod error;
 pub mod folders;
+pub mod fuzzy;
 pub mod git;
 pub mod hooks;
 pub mod logging;

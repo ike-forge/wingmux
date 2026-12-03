@@ -230,8 +230,9 @@ pub enum Mode {
         buf: TextBuf,
         pad: crate::todo::Pad,
     },
-    /// `/` search being typed: the cursor follows the first match after
-    /// `origin` as the pattern grows, and `Esc` puts it back there.
+    /// `/` search being typed: the cursor follows the best fuzzy match
+    /// (ties: the first after `origin`) as the pattern grows, and `Esc`
+    /// puts it back there.
     Search {
         text: String,
         origin: Sel,
@@ -4804,23 +4805,48 @@ impl App {
         }
     }
 
-    /// The first visible row matching `pat` after (or before) `from`,
-    /// wrapping; `from` itself comes last. The flag says whether it wrapped.
-    fn find_row(&self, pat: &str, from: Sel, forward: bool) -> Option<(Sel, bool)> {
+    /// The visible rows matching `pat` with their scores, in order after (or
+    /// before) `from`, wrapping; `from` itself comes last. The flag says
+    /// whether the row is past the wrap.
+    fn matching_rows(&self, pat: &str, from: Sel, forward: bool) -> Vec<(Sel, i64, bool)> {
+        let Some(fuzzy) = crate::fuzzy::Fuzzy::new(pat) else {
+            return Vec::new();
+        };
         let nodes = self.visible_nodes();
         let n = nodes.len();
         let at = nodes.iter().position(|x| *x == from).unwrap_or(0);
-        (1..=n).find_map(|k| {
-            let i = if forward {
-                (at + k) % n
-            } else {
-                (at + n - k % n) % n
-            };
-            let hit = self
-                .search_label(nodes[i])
-                .is_some_and(|l| crate::util::find_smartcase(&l, pat).is_some());
-            hit.then_some((nodes[i], if forward { i <= at } else { i >= at }))
-        })
+        (1..=n)
+            .filter_map(|k| {
+                let i = if forward {
+                    (at + k) % n
+                } else {
+                    (at + n - k % n) % n
+                };
+                let hit = fuzzy.find(&self.search_label(nodes[i])?)?;
+                Some((nodes[i], hit.score, if forward { i <= at } else { i >= at }))
+            })
+            .collect()
+    }
+
+    /// The next (or previous) row matching `pat` from `from`, and whether
+    /// it wrapped.
+    fn find_row(&self, pat: &str, from: Sel, forward: bool) -> Option<(Sel, bool)> {
+        let (row, _, wrapped) = *self.matching_rows(pat, from, forward).first()?;
+        Some((row, wrapped))
+    }
+
+    /// The best-scoring row for `pat`; ties go to the first after `from`.
+    fn best_row(&self, pat: &str, from: Sel) -> Option<Sel> {
+        self.matching_rows(pat, from, true)
+            .into_iter()
+            .fold(
+                None,
+                |best: Option<(Sel, i64)>, (row, score, _)| match best {
+                    Some((_, top)) if top >= score => best,
+                    _ => Some((row, score)),
+                },
+            )
+            .map(|(row, _)| row)
     }
 
     fn open_search(&mut self) {
@@ -4831,10 +4857,7 @@ impl App {
     }
 
     fn incremental_search(&mut self, pat: &str, origin: Sel) {
-        self.sel = match self.find_row(pat, origin, true) {
-            Some((hit, _)) if !pat.is_empty() => hit,
-            _ => origin,
-        };
+        self.sel = self.best_row(pat, origin).unwrap_or(origin);
     }
 
     /// `Enter` on the search prompt. An empty pattern repeats the last one,
@@ -4848,8 +4871,8 @@ impl App {
         } else {
             text
         };
-        match self.find_row(&pat, origin, true) {
-            Some((hit, _)) => {
+        match self.best_row(&pat, origin) {
+            Some(hit) => {
                 self.sel = hit;
                 self.search = Some(pat);
             }
@@ -7308,6 +7331,40 @@ mod tests {
         app.on_key(key(KeyCode::Char('/'), false));
         app.on_key(key(KeyCode::Enter, false));
         assert_eq!(app.sel, Sel::Repository(2));
+    }
+
+    #[test]
+    fn search_is_fuzzy_with_terms_in_any_order() {
+        let mut app = named(&["scoring", "nvidia", "scoring-nvidia-2026-08-11", "web"]);
+        app.on_key(key(KeyCode::Char('/'), false));
+        typed(&mut app, "scor nvi");
+        assert_eq!(app.sel, Sel::Repository(2), "every term must match");
+        app.on_key(key(KeyCode::Esc, false));
+        app.on_key(key(KeyCode::Char('/'), false));
+        typed(&mut app, "nvi scor");
+        app.on_key(key(KeyCode::Enter, false));
+        assert_eq!(app.sel, Sel::Repository(2), "in any order");
+        app.on_key(key(KeyCode::Char('n'), false));
+        assert_eq!(app.sel, Sel::Repository(2), "the only match");
+    }
+
+    #[test]
+    fn typing_jumps_to_the_best_match_and_n_keeps_row_order() {
+        let mut app = named(&["k-u-b-e", "kubectl -n iot-geodata", "kube-iot"]);
+        app.on_key(key(KeyCode::Char('/'), false));
+        typed(&mut app, "kube");
+        assert_eq!(app.sel, Sel::Repository(1), "contiguous beats scattered");
+        typed(&mut app, " iot");
+        assert_eq!(
+            app.sel,
+            Sel::Repository(1),
+            "ties go to the first after the origin"
+        );
+        app.on_key(key(KeyCode::Enter, false));
+        app.on_key(key(KeyCode::Char('n'), false));
+        assert_eq!(app.sel, Sel::Repository(2));
+        app.on_key(key(KeyCode::Char('N'), false));
+        assert_eq!(app.sel, Sel::Repository(1));
     }
 
     #[test]

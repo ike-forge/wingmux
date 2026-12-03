@@ -1001,22 +1001,30 @@ fn panel_block(
         .title(Span::styled(format!(" {title} "), title_style))
 }
 
-/// `name` in `style`, the part matching the search pattern reversed.
+/// `name` in `style`, the characters matching the search pattern reversed.
 fn search_spans(app: &App, name: &str, style: Style) -> Vec<Span<'static>> {
-    let hit = app
+    let ranges = app
         .search_pattern()
-        .and_then(|p| crate::util::find_smartcase(name, p));
-    match hit {
-        Some(r) => vec![
-            Span::styled(name[..r.start].to_string(), style),
-            Span::styled(
-                name[r.clone()].to_string(),
-                style.add_modifier(Modifier::REVERSED),
-            ),
-            Span::styled(name[r.end..].to_string(), style),
-        ],
-        None => vec![Span::styled(name.to_string(), style)],
+        .and_then(crate::fuzzy::Fuzzy::new)
+        .and_then(|f| f.find(name))
+        .map(|hit| hit.ranges)
+        .unwrap_or_default();
+    let mut spans = Vec::new();
+    let mut at = 0;
+    for r in ranges {
+        if at < r.start {
+            spans.push(Span::styled(name[at..r.start].to_string(), style));
+        }
+        spans.push(Span::styled(
+            name[r.clone()].to_string(),
+            style.add_modifier(Modifier::REVERSED),
+        ));
+        at = r.end;
     }
+    if at < name.len() || spans.is_empty() {
+        spans.push(Span::styled(name[at..].to_string(), style));
+    }
+    spans
 }
 
 fn draw_tree(f: &mut Frame, area: Rect, app: &App) {
@@ -2056,7 +2064,7 @@ pub(crate) const HELP_GROUPS: &[HelpGroup] = &[
             (&["ctrl-f/b"], &["full page"]),
             (
                 &["/"],
-                &["search", "names of the rows shown", "Esc cancels"],
+                &["fuzzy search", "names of the rows shown", "Esc cancels"],
             ),
             (
                 &["n/N"],
@@ -4053,6 +4061,29 @@ mod tests {
             .map(|p| buf[p].symbol().to_string())
             .collect();
         assert_eq!(marked, "po-b");
+    }
+
+    /// A fuzzy match marks the matched characters, not one span.
+    #[test]
+    fn search_marks_each_fuzzy_matched_character() {
+        let mut app = seeded_app();
+        app.mode = Mode::Search {
+            text: "rp b".into(),
+            origin: Sel::Repository(0),
+        };
+        let backend = ratatui::backend::TestBackend::new(120, 40);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let marked: Vec<(u16, String)> = (0..buf.area.height)
+            .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+            .filter(|&p| buf[p].modifier.contains(Modifier::REVERSED))
+            .map(|p| (p.0, buf[p].symbol().to_string()))
+            .collect();
+        let text: String = marked.iter().map(|(_, s)| s.as_str()).collect();
+        assert_eq!(text, "rpb");
+        let xs: Vec<u16> = marked.iter().map(|(x, _)| x - marked[0].0).collect();
+        assert_eq!(xs, [0, 2, 5], "r_p__b in repo-b");
     }
 
     /// The statusbar carries the shortcuts and nothing else: no app name,

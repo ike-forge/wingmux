@@ -24,12 +24,17 @@ overlays) → active overlay → text input → focused panel → global binding
 | `ctrl-d` / `ctrl-u` | half page down / up | vim motion |
 | `ctrl-f` / `ctrl-b` | full page down / up | vim motion (optional, page keys cover it) |
 | `Home` / `End` | first / last item | accessibility: same as `g`/`G` |
-| `/` | search the visible rows by name; the cursor follows the first match after it as you type. `Enter` keeps the pattern, `Esc` (or `Backspace` on an empty prompt) puts the cursor back | vim search; smartcase |
+| `/` | fuzzy-search the visible rows by name; the cursor follows the best match as you type. `Enter` keeps the pattern, `Esc` (or `Backspace` on an empty prompt) puts the cursor back | vim search, fzf matching; smartcase |
 | `n` / `N` | next / previous match of the kept pattern, wrapping with a toast | vim `n`/`N` |
 | `` ` `` | switch between the flat list and the folder view; kept across restarts | LazyGit `` ` `` = toggle file tree view |
 
-A search, not a filter: every row stays on screen, the matched text is shown
-reversed, and `n`/`N` move through the matches. The prompt is the
+A search, not a filter: every row stays on screen, the matched characters
+are shown reversed, and `n`/`N` move through the matches in row order.
+Matching is fzf's: the pattern splits on spaces into terms, every term must
+match in any order, and a term's letters match in order with gaps allowed
+(`scor nvi` finds `scoring-nvidia-2026-08-11`). While typing, the cursor
+takes the tightest match (whole words, word starts), ties going to the first
+after the cursor. A capital anywhere in the pattern makes it case-sensitive. The prompt is the
 statusbar's first row, vim's command line. Only rows on screen are
 searched — a worktree in a collapsed repository is not.
 

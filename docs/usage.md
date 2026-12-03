@@ -9,7 +9,7 @@ Every action in full. The rule behind each key is in [`shortcuts.md`](shortcuts.
 | `PgUp` / `PgDn`, `ctrl-u` / `ctrl-d` | half page up / down |
 | `ctrl-f` / `ctrl-b` | full page up / down |
 | `h` | collapse / jump to parent |
-| `/` | **search** the rows on screen by name (repositories, worktrees, shells; smartcase): the cursor follows the first match as you type, `Enter` keeps it, `Esc` returns to where you were. An empty `/` + `Enter` repeats the last search |
+| `/` | **fuzzy-search** the rows on screen by name (repositories, worktrees, shells; smartcase): space-separated terms, all required in any order, each a word or its letters in order — `kube iot` finds `kubectl -n iot-geodata`. The cursor follows the best match as you type, `Enter` keeps it, `Esc` returns to where you were. An empty `/` + `Enter` repeats the last search |
 | `n` / `N` | after a search: next / previous match, wrapping. `Esc` ends the search |
 | `y` | **copy the path** of the selected repository or worktree (a shell row gives its worktree's) into the tmux buffer and, through tmux (3.2+), the terminal clipboard — for handing a path to an agent |
 | `l` / `Enter` | expand, or **enter** the selected shell's docked pane (a one-shell worktree goes straight in — see [the folded row](ui.md)). Simply moving onto a shell already docks it; `Enter` is what puts the cursor there. On a **repository** row it only expands or collapses |
