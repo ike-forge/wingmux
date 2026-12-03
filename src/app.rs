@@ -626,6 +626,8 @@ pub enum BarAction {
     Editor,
     /// Hide or unhide the selected repository (`.`).
     ToggleHidden,
+    /// Mark the selected worktree obsolete, or clear the mark (`x`).
+    ToggleObsolete,
     /// Unfold or fold the hidden row or a folder row (`Enter`).
     Fold,
     /// Run the `/` pattern being typed (`Enter`).
@@ -1857,6 +1859,70 @@ impl App {
         }
     }
 
+    /// `x`: mark the selected worktree obsolete, or clear the mark. Shell
+    /// rows act on their worktree.
+    fn toggle_obsolete(&mut self) {
+        if self.visual.is_some() {
+            return self.obsolete_marked();
+        }
+        let (ri, wi) = match self.sel {
+            Sel::Worktree(ri, wi) | Sel::Shell(ri, wi, _) => (ri, wi),
+            _ => return self.notify("Only worktrees go obsolete — select a worktree row"),
+        };
+        let Some(wt) = self
+            .state
+            .repositories
+            .get(ri)
+            .and_then(|r| r.worktrees.get(wi))
+        else {
+            return;
+        };
+        let (on, name) = (!wt.obsolete, wt.name.clone());
+        self.set_obsolete(&[(ri, wi)], on);
+        let verb = if on { "marked obsolete" } else { "revived" };
+        self.notify(format!("worktree '{name}' {verb}"));
+    }
+
+    /// `x` over a selection: mark every selected worktree obsolete, or clear
+    /// the mark when all of them carry it already.
+    fn obsolete_marked(&mut self) {
+        let marks = self.visual_marks();
+        if marks.worktrees.is_empty() {
+            return self.notify("Only worktrees go obsolete — select worktree rows");
+        }
+        self.visual = None;
+        let on = !marks
+            .worktrees
+            .iter()
+            .all(|&(ri, wi)| self.state.repositories[ri].worktrees[wi].obsolete);
+        self.set_obsolete(&marks.worktrees, on);
+        let n = marks.worktrees.len();
+        let verb = if on { "marked obsolete" } else { "revived" };
+        self.notify(format!(
+            "{n} worktree{} {verb}",
+            if n == 1 { "" } else { "s" }
+        ));
+    }
+
+    fn set_obsolete(&mut self, worktrees: &[(usize, usize)], on: bool) {
+        for &(ri, wi) in worktrees {
+            if let Some(wt) = self
+                .state
+                .repositories
+                .get_mut(ri)
+                .and_then(|r| r.worktrees.get_mut(wi))
+            {
+                wt.obsolete = on;
+                let wt = wt.clone();
+                // A worktree made by hand has no record yet; this gives it one.
+                self.state.record(&wt);
+            }
+        }
+        if let Err(e) = self.save_state() {
+            self.notify_err(format!("Saving state failed: {e}"));
+        }
+    }
+
     /// `.`: fold the selected repository into the hidden row, or bring it
     /// back out.
     fn toggle_hidden(&mut self) {
@@ -2069,7 +2135,7 @@ impl App {
             if !self.repo_expanded.get(ri).copied().unwrap_or(false) {
                 continue;
             }
-            for (wi, wt) in repo.worktrees.iter().enumerate() {
+            for (wi, wt) in repo.worktrees_in_tree_order() {
                 v.push(Sel::Worktree(ri, wi));
                 let fexp = self
                     .wt_expanded
@@ -2265,6 +2331,7 @@ impl App {
                 self.notify("Repositories are not deleted — `.` hides the selection")
             }
             KeyCode::Char('d') => self.confirm_delete_marked(),
+            KeyCode::Char('x') => self.obsolete_marked(),
             KeyCode::Char('.') => self.hide_marked(),
             KeyCode::Char('p') => self.confirm_sync_marked(false),
             KeyCode::Char('P') => self.confirm_sync_marked(true),
@@ -2913,6 +2980,7 @@ impl App {
             created_at: now_str(),
             base_commit,
             agent_command,
+            obsolete: false,
             shells: vec![Shell {
                 command: Some(command.clone()),
                 index: 0,
@@ -3874,10 +3942,11 @@ impl App {
                     "Delete worktree '{}'?\n\n{}\n\n{}",
                     wt.name,
                     wt.path.display(),
-                    if dirty || unmerged || locked {
-                        "Worktree is NOT clean"
-                    } else {
-                        "Worktree is clean"
+                    match (wt.obsolete, dirty || unmerged || locked) {
+                        (true, true) => "Worktree is obsolete, NOT clean",
+                        (true, false) => "Worktree is obsolete and clean",
+                        (false, true) => "Worktree is NOT clean",
+                        (false, false) => "Worktree is clean",
                     }
                 ),
                 // Dirty: `git worktree remove` refuses, so `f` is the only
@@ -4975,6 +5044,7 @@ impl App {
             }
             KeyCode::Char('f') => self.fetch_selected(),
             KeyCode::Char('.') => self.toggle_hidden(),
+            KeyCode::Char('x') => self.toggle_obsolete(),
             KeyCode::Char('`') => self.toggle_folder_view(),
             KeyCode::Char('R') => self.reset_layout(),
             KeyCode::Char('?') => self.open_help(),
@@ -5844,6 +5914,7 @@ impl App {
             BarAction::Lazygit => self.open_tool(Tool::Lazygit),
             BarAction::Editor => self.open_tool(Tool::Editor),
             BarAction::ToggleHidden => self.toggle_hidden(),
+            BarAction::ToggleObsolete => self.toggle_obsolete(),
             BarAction::Fold => self.expand_or_attach(),
             BarAction::Todo => self.open_repo_todo(),
             BarAction::TodoBack => self.close_todo(),
@@ -6306,6 +6377,7 @@ mod tests {
                 created_at: "2026-08-16".into(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![Shell {
                     command: None,
                     index: 0,
@@ -6537,6 +6609,7 @@ mod tests {
                             created_at: String::new(),
                             base_commit: None,
                             agent_command: None,
+                            obsolete: false,
                             shells: vec![],
                         })
                         .collect(),
@@ -6607,6 +6680,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: None,
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![],
                 }],
             });
@@ -6810,6 +6884,7 @@ mod tests {
                 created_at: "".into(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![],
             }],
         });
@@ -7036,6 +7111,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: Some(fork),
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![],
                 }],
             });
@@ -7108,6 +7184,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: Some(fork.clone()),
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![],
                 });
             }
@@ -7134,6 +7211,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: None,
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![],
                 }],
             });
@@ -7238,6 +7316,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![Shell {
                     command: None,
                     index: 0,
@@ -9785,6 +9864,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: None,
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![],
                 });
             }
@@ -11870,5 +11950,122 @@ mod tests {
             press(&mut app, '`');
             assert!(State::load().unwrap().folder_view);
         });
+    }
+
+    fn plain_worktree(name: &str, path: &Path) -> Worktree {
+        Worktree {
+            name: name.into(),
+            branch: name.into(),
+            path: path.to_path_buf(),
+            created_at: String::new(),
+            base_commit: None,
+            agent_command: None,
+            obsolete: false,
+            shells: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn x_marks_a_worktree_obsolete_sinks_it_and_survives_a_restart() {
+        crate::util::testutil::with_fresh_xdg(|| {
+            let a = tempfile::TempDir::new().unwrap();
+            let b = tempfile::TempDir::new().unwrap();
+            let mut app = App::new(Config::default(), theme::load("ansi", false).unwrap(), None);
+            app.state.repositories.push(Repository {
+                name: "repo".into(),
+                path: "/tmp/repo".into(),
+                missing: false,
+                shell: None,
+                worktrees: vec![plain_worktree("a", a.path()), plain_worktree("b", b.path())],
+            });
+            app.build_tree_flags();
+            app.sel = Sel::Worktree(0, 0);
+
+            press(&mut app, 'x');
+            assert!(app.state.repositories[0].worktrees[0].obsolete);
+            assert_eq!(
+                app.sel,
+                Sel::Worktree(0, 0),
+                "the cursor follows the worktree"
+            );
+            assert_eq!(
+                app.visible_nodes(),
+                vec![Sel::Repository(0), Sel::Worktree(0, 1), Sel::Worktree(0, 0)],
+                "an obsolete worktree sinks below the rest"
+            );
+            let restored = State::load().unwrap().restore_worktree(
+                a.path().to_path_buf(),
+                "a".into(),
+                "a".into(),
+            );
+            assert!(
+                restored.obsolete,
+                "the mark is saved, even with no prior record"
+            );
+
+            press(&mut app, 'x');
+            assert!(!app.state.repositories[0].worktrees[0].obsolete);
+            let restored = State::load().unwrap().restore_worktree(
+                a.path().to_path_buf(),
+                "a".into(),
+                "a".into(),
+            );
+            assert!(!restored.obsolete, "x again revives it");
+        });
+    }
+
+    #[test]
+    fn x_over_a_selection_marks_every_worktree_then_revives_them() {
+        crate::util::testutil::with_fresh_xdg(|| {
+            let a = tempfile::TempDir::new().unwrap();
+            let b = tempfile::TempDir::new().unwrap();
+            let mut app = App::new(Config::default(), theme::load("ansi", false).unwrap(), None);
+            app.state.repositories.push(Repository {
+                name: "repo".into(),
+                path: "/tmp/repo".into(),
+                missing: false,
+                shell: None,
+                worktrees: vec![plain_worktree("a", a.path()), plain_worktree("b", b.path())],
+            });
+            app.build_tree_flags();
+            app.sel = Sel::Worktree(0, 0);
+            let all = |app: &App, on: bool| {
+                app.state.repositories[0]
+                    .worktrees
+                    .iter()
+                    .all(|w| w.obsolete == on)
+            };
+
+            press(&mut app, 'v');
+            press(&mut app, 'j');
+            press(&mut app, 'x');
+            assert!(all(&app, true));
+            assert!(app.visual.is_none(), "the selection ends");
+
+            press(&mut app, 'v');
+            press(&mut app, 'k');
+            press(&mut app, 'x');
+            assert!(all(&app, false));
+        });
+    }
+
+    #[test]
+    fn x_on_a_repository_row_is_refused() {
+        let mut app = App::new(Config::default(), theme::load("ansi", false).unwrap(), None);
+        app.state.repositories.push(Repository {
+            name: "repo".into(),
+            path: "/tmp/repo".into(),
+            missing: false,
+            shell: None,
+            worktrees: Vec::new(),
+        });
+        app.build_tree_flags();
+        app.sel = Sel::Repository(0);
+        press(&mut app, 'x');
+        assert!(
+            app.toast()
+                .is_some_and(|t| t.text.contains("Only worktrees")),
+            "says why"
+        );
     }
 }

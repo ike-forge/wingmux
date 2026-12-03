@@ -185,6 +185,7 @@ pub struct IconsConfig {
     pub worktree_ahead: String,
     pub worktree_merged: String,
     pub worktree_deleted: String,
+    pub worktree_obsolete: String,
     /// Frames of the `working` spinner, one per animation step. A frame is
     /// picked by elapsed time at render, so an empty list (the `none`
     /// preset) simply draws nothing.
@@ -243,6 +244,7 @@ impl IconsConfig {
             worktree_ahead: "".into(),
             worktree_merged: "".into(),
             worktree_deleted: "󰗨".into(),
+            worktree_obsolete: "\u{f003c}".into(),
             status_spinner: frames("⣾⣷⣯⣟⡿⢿⣻⣽"),
             status_waiting: "󰏤".into(),
             status_blocked: "󰓛".into(),
@@ -275,6 +277,7 @@ impl IconsConfig {
                 worktree_ahead: "◆".into(),
                 worktree_merged: "✓".into(),
                 worktree_deleted: "⊘".into(),
+                worktree_obsolete: "×".into(),
                 status_waiting: "⏸".into(),
                 status_blocked: "⏹".into(),
                 status_failed: "✖".into(),
@@ -290,6 +293,7 @@ impl IconsConfig {
                 worktree_ahead: String::new(),
                 worktree_merged: String::new(),
                 worktree_deleted: String::new(),
+                worktree_obsolete: String::new(),
                 status_spinner: Vec::new(),
                 sync_spinner: Vec::new(),
                 sync_failed: String::new(),
@@ -325,6 +329,7 @@ impl IconsConfig {
             &mut self.worktree_ahead,
             &mut self.worktree_merged,
             &mut self.worktree_deleted,
+            &mut self.worktree_obsolete,
         ]);
         let mut status: Vec<&mut String> = vec![
             &mut self.status_waiting,
@@ -381,6 +386,7 @@ struct IconsFile {
     worktree_ahead: Option<String>,
     worktree_merged: Option<String>,
     worktree_deleted: Option<String>,
+    worktree_obsolete: Option<String>,
     status_spinner: Option<String>,
     status_waiting: Option<String>,
     status_blocked: Option<String>,
@@ -416,6 +422,7 @@ impl Default for IconsFile {
             worktree_ahead: None,
             worktree_merged: None,
             worktree_deleted: None,
+            worktree_obsolete: None,
             status_spinner: None,
             status_waiting: None,
             status_blocked: None,
@@ -460,6 +467,7 @@ impl<'de> Deserialize<'de> for IconsConfig {
             worktree_ahead: f.worktree_ahead.unwrap_or(b.worktree_ahead),
             worktree_merged: f.worktree_merged.unwrap_or(b.worktree_merged),
             worktree_deleted: f.worktree_deleted.unwrap_or(b.worktree_deleted),
+            worktree_obsolete: f.worktree_obsolete.unwrap_or(b.worktree_obsolete),
             status_spinner: f
                 .status_spinner
                 .map(|s| frames(&s))
@@ -788,6 +796,8 @@ const ICONS_KEYS: &[&str] = &[
     "worktree_new",
     "worktree_ahead",
     "worktree_merged",
+    "worktree_deleted",
+    "worktree_obsolete",
     "status_spinner",
     "status_waiting",
     "status_blocked",
@@ -1141,6 +1151,14 @@ impl Config {
         line(
             "icons.worktree_merged",
             format!("\"{}\"", self.icons.worktree_merged),
+        );
+        line(
+            "icons.worktree_deleted",
+            format!("\"{}\"", self.icons.worktree_deleted),
+        );
+        line(
+            "icons.worktree_obsolete",
+            format!("\"{}\"", self.icons.worktree_obsolete),
         );
         line(
             "icons.status_spinner",
@@ -1891,6 +1909,13 @@ impl SectionSalvage for IconsConfig {
             worktree_ahead: salvage_field(t, "worktree_ahead", b.worktree_ahead, file, diags),
             worktree_merged: salvage_field(t, "worktree_merged", b.worktree_merged, file, diags),
             worktree_deleted: salvage_field(t, "worktree_deleted", b.worktree_deleted, file, diags),
+            worktree_obsolete: salvage_field(
+                t,
+                "worktree_obsolete",
+                b.worktree_obsolete,
+                file,
+                diags,
+            ),
             // `b` is the unpadded preset, so joining its frames back into
             // one string reproduces exactly what the key accepts.
             status_spinner: frames(&salvage_field(
@@ -2196,6 +2221,11 @@ mod tests {
             "nerdfont deleted: nf-md-delete_forever"
         );
         assert_eq!(
+            nf.worktree_obsolete.trim_end(),
+            "\u{f003c}",
+            "nerdfont obsolete: nf-md-archive"
+        );
+        assert_eq!(
             nf.status_waiting.trim_end(),
             "\u{f03e4}",
             "nerdfont waiting: nf-md-pause"
@@ -2230,6 +2260,7 @@ mod tests {
         assert_eq!(uni.worktree_ahead.trim_end(), "◆");
         assert_eq!(uni.worktree_merged.trim_end(), "✓");
         assert_eq!(uni.worktree_deleted.trim_end(), "⊘");
+        assert_eq!(uni.worktree_obsolete.trim_end(), "×");
 
         let none = IconsConfig::preset("none");
         assert_eq!(none.repository, "", "none: no type icon, no column at all");
@@ -2238,6 +2269,7 @@ mod tests {
         assert_eq!(none.worktree_new, "");
         assert_eq!(none.worktree_merged, "");
         assert_eq!(none.worktree_deleted, "");
+        assert_eq!(none.worktree_obsolete, "");
     }
 
     #[test]
@@ -2261,6 +2293,7 @@ mod tests {
                         &i.worktree_ahead,
                         &i.worktree_merged,
                         &i.worktree_deleted,
+                        &i.worktree_obsolete,
                     ],
                     "worktree",
                 ),
@@ -2422,7 +2455,7 @@ mod tests {
             // number of fields actually accepted.
             assert_eq!(
                 ICONS_KEYS.len(),
-                29,
+                31,
                 "adding an icon key means adding it to ICONS_KEYS too"
             );
         });

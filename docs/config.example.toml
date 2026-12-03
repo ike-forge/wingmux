@@ -135,6 +135,7 @@
 #worktree_ahead = ""          # commits not in the base yet, or dirty
 #worktree_merged = ""         # all in the base branch, clean tree
 #worktree_deleted = "󰗨"        # its directory is gone; only `d` is left
+#worktree_obsolete = "󰀼"       # marked obsolete with `x`
 # One agent status icon each, drawn in front of the status label. The
 # spinner is a string of frames, one character per animation step, cycled
 # while an agent is working; `idle` and `dead` are blank on purpose, so a

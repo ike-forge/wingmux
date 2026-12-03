@@ -192,6 +192,7 @@ its lowercase key (`t`/`T`, `r`/`R`, `p`/`P`), and `h` is collapse.
 | `m` | send a predefined message, on a one-shell worktree's row | mnemonic: messages |
 | `a` | add a shell to the worktree (picker: the worktree's own agent command, the other configured agents, or a plain `$SHELL`) | add action |
 | `d` | delete worktree (kills windows, removes worktree; `f` = force when dirty or locked) | vim `d` destructive, confirms; `f` differs by position (confirm mode, not navigation) |
+| `x` | mark obsolete, or revive: muted, struck through, sunk below the other worktrees; git is untouched | mnemonic: cross it out. LazyGit's `x` opens its command menu; there is no menu here (`?` is the palette), so the key keeps its mnemonic |
 | `Enter` | on a one-shell worktree: dock that shell (the folded row *is* the shell). With no shell at all it says so and points at `a` — never a silent no-op | no dead keys |
 
 ### Shell selected
@@ -202,6 +203,7 @@ its lowercase key (`t`/`T`, `r`/`R`, `p`/`P`), and `h` is collapse.
 | `d` | close this shell (kills its window; the worktree and its other shells stay) | vim `d` destructive, confirms; the object is the selected row |
 | `m` | predefined messages: pick a configured prompt and send it to the shell | mnemonic: messages |
 | `v` | start a visual selection | vim visual mode; the anchor is the row under the cursor |
+| `x` | mark the shell's worktree obsolete, or revive it | as `y`, a shell row stands for its worktree |
 
 ### Visual selection
 
@@ -227,6 +229,7 @@ acting on the cursor row alone.
 |---|---|---|
 | `j` / `k` / arrows | extend or shrink | vim motions |
 | `d` | worktree selection: one confirm for everything marked; `f` forces when any worktree is dirty or locked | vim `d` on a selection; confirms, same `y`/`d`/`f` as a single delete |
+| `x` | worktree selection: mark every marked worktree obsolete, or revive them all when every one is | the same key as on one row |
 | `.` | repository selection: hide every marked repository, or unhide them all when none is shown | the same key as on one row |
 | `p` | repository selection: confirm, then `git pull --rebase` every marked repository. The bar reads `pull all`, shown when any of them is behind | the same key as on one row |
 | `P` | repository selection: confirm, then `git push` every marked repository. The bar reads `push all`, shown when any of them is ahead | the same key as on one row |

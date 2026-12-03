@@ -92,6 +92,7 @@ merge/PR automation. Only worktree teardown is automated.
 | `p` / `P` | pull / push the selected repository; over a repository selection (`g v G`), all of them, after a confirm |
 | `t` / `T` | repository / global todo pad |
 | `d` | delete worktree or close shell |
+| `x` | mark a worktree obsolete: muted, struck through, sunk to the bottom until you delete it; `x` again revives it |
 | `r` / `R` | refresh / reset layout |
 | `f` | fetch the repository's upstream (`↑ahead ↓behind` on its row) |
 | `.` | hide / unhide a repository, or a folder in the folder view (`Enter` on the `N hidden` row lists them) |

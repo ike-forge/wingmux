@@ -1137,7 +1137,8 @@ fn draw_tree(f: &mut Frame, area: Rect, app: &App) {
             continue;
         }
         let n_feat = repo.worktrees.len();
-        for (wi, wt) in repo.worktrees.iter().enumerate() {
+        for (pos, (wi, wt)) in repo.worktrees_in_tree_order().enumerate() {
+            let last = pos + 1 == n_feat;
             let fexp = app
                 .wt_expanded
                 .get(ri)
@@ -1151,10 +1152,16 @@ fn draw_tree(f: &mut Frame, area: Rect, app: &App) {
             let fdead = worktree_dead(app, wt);
             let n = wt.shells.len();
             let wstate = app.worktree_state_cached(ri, wi);
-            let ficon = worktree_icon(ic, wstate);
+            // A gone directory outranks the mark: that row is broken.
+            let obsolete = wt.obsolete && wstate != WorktreeState::Deleted;
+            let ficon = if obsolete {
+                ic.worktree_obsolete.as_str()
+            } else {
+                worktree_icon(ic, wstate)
+            };
             let removing = app.remover.is_removing(&wt.path);
-            let settled = removing || worktree_state_settles_row(wstate);
-            let prefix = if wi + 1 == n_feat {
+            let settled = removing || obsolete || worktree_state_settles_row(wstate);
+            let prefix = if last {
                 last_child.clone()
             } else {
                 child.clone()
@@ -1168,7 +1175,9 @@ fn draw_tree(f: &mut Frame, area: Rect, app: &App) {
                 ),
                 Span::styled(
                     icon_span,
-                    fg(if settled {
+                    fg(if obsolete {
+                        theme.worktree_obsolete
+                    } else if settled {
                         // The one span a settled row keeps: muting it too
                         // would leave nothing saying why the row is quiet.
                         worktree_state_color(theme, wstate)
@@ -1177,14 +1186,19 @@ fn draw_tree(f: &mut Frame, area: Rect, app: &App) {
                     }),
                 ),
             ];
+            let name_style = fg(if settled {
+                theme.dim
+            } else {
+                worktree_color(theme, wt, fdead, theme.tree_worktree)
+            });
             wt_spans.extend(search_spans(
                 app,
                 &wt.name,
-                fg(if settled {
-                    theme.dim
+                if obsolete {
+                    name_style.add_modifier(Modifier::CROSSED_OUT)
                 } else {
-                    worktree_color(theme, wt, fdead, theme.tree_worktree)
-                }),
+                    name_style
+                },
             ));
             wt_spans.extend([
                 // A settled row drops the status altogether: once the work
@@ -1232,7 +1246,7 @@ fn draw_tree(f: &mut Frame, area: Rect, app: &App) {
             }
             for (si, sh) in wt.shells.iter().enumerate() {
                 let st = shell_status(app, sh);
-                let guide = if wi + 1 == n_feat {
+                let guide = if last {
                     if si + 1 == n {
                         &no_last_grandchild
                     } else {
@@ -1673,11 +1687,36 @@ pub(crate) fn bar_entries(app: &App) -> Vec<(Hint, BarAction)> {
         return v;
     }
     if app.visual.is_some() {
-        return vec![
-            (h("delete", "d"), DeleteMarked),
-            (h("cancel", "Esc"), VisualCancel),
-        ];
+        let marks = app.visual_marks();
+        let mut v = vec![(h("delete", "d"), DeleteMarked)];
+        if !marks.worktrees.is_empty() {
+            let all = marks.worktrees.iter().all(|&(ri, wi)| {
+                app.state
+                    .repositories
+                    .get(ri)
+                    .and_then(|r| r.worktrees.get(wi))
+                    .is_some_and(|w| w.obsolete)
+            });
+            v.push((
+                h(if all { "revive" } else { "obsolete" }, "x"),
+                ToggleObsolete,
+            ));
+        }
+        v.push((h("cancel", "Esc"), VisualCancel));
+        return v;
     }
+    let obsolete_word = |ri: usize, wi: usize| {
+        let wt = app
+            .state
+            .repositories
+            .get(ri)
+            .and_then(|r| r.worktrees.get(wi));
+        if wt.is_some_and(|w| w.obsolete) {
+            "revive"
+        } else {
+            "obsolete"
+        }
+    };
     let mut entries = match app.sel {
         Sel::Hidden => {
             let word = if app.hidden_open {
@@ -1738,13 +1777,15 @@ pub(crate) fn bar_entries(app: &App) -> Vec<(Hint, BarAction)> {
             (h("messages", "m"), PredefinedSend),
             (h("shell", "a"), AddShell),
             (h("select", "v"), VisualStart),
+            (h(obsolete_word(ri, wi), "x"), ToggleObsolete),
             (h("delete", "d"), DeleteWorktree),
             (h("help", "?"), Help),
         ],
-        Sel::Worktree(..) => vec![
+        Sel::Worktree(ri, wi) => vec![
             (h("worktree", "w"), NewWorktree),
             (h("shell", "a"), AddShell),
             (h("select", "v"), VisualStart),
+            (h(obsolete_word(ri, wi), "x"), ToggleObsolete),
             (h("delete", "d"), DeleteWorktree),
             (h("help", "?"), Help),
         ],
@@ -2138,6 +2179,7 @@ pub(crate) const HELP_GROUPS: &[HelpGroup] = &[
             ),
             (&["Enter"], &["dock", "one-shell worktree"]),
             (&["m"], &["predefined message", "one-shell worktree"]),
+            (&["x"], &["mark obsolete", "sinks to the bottom; x revives"]),
             (
                 &["d"],
                 &["delete worktree", "kills windows", "removes worktree"],
@@ -3305,6 +3347,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![crate::state::Shell {
                     command: None,
                     index: 0,
@@ -3548,6 +3591,7 @@ mod tests {
             created_at: String::new(),
             base_commit: None,
             agent_command: None,
+            obsolete: false,
             shells: vec![],
         }]);
         let text = render_wide(&mut app);
@@ -3563,6 +3607,7 @@ mod tests {
             created_at: String::new(),
             base_commit: None,
             agent_command: None,
+            obsolete: false,
             shells: (0..n)
                 .map(|index| crate::state::Shell {
                     command: None,
@@ -3754,6 +3799,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![shell(0), shell(1)],
             });
         app.build_tree_flags();
@@ -4278,6 +4324,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: None,
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![],
                 });
         }
@@ -4356,6 +4403,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![],
             });
         app.build_tree_flags();
@@ -4414,6 +4462,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![shell(0), shell(1)],
             });
         app.state.repositories[0]
@@ -4425,6 +4474,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![shell(2)],
             });
         app.build_tree_flags();
@@ -4478,6 +4528,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![shell(0), shell(1)],
             });
         app.state.repositories[0]
@@ -4489,6 +4540,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![shell(2)],
             });
         app.statuses.insert("%0".into(), Status::Working);
@@ -4548,6 +4600,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![crate::state::Shell {
                     command: None,
                     index: 0,
@@ -4596,6 +4649,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![],
             });
         app.build_tree_flags();
@@ -4648,6 +4702,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![shell(0)],
             });
         app.state.repositories[0]
@@ -4659,6 +4714,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![shell(1), shell(2)],
             });
         app.statuses.insert("%0".into(), Status::Dead);
@@ -4906,6 +4962,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: None,
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![crate::state::Shell {
                         command: None,
                         index: 0,
@@ -4958,6 +5015,7 @@ mod tests {
                     created_at: String::new(),
                     base_commit: None,
                     agent_command: None,
+                    obsolete: false,
                     shells: vec![crate::state::Shell {
                         command: None,
                         index: 0,
@@ -5250,6 +5308,7 @@ mod tests {
                 created_at: "2026-01-01T00:00:00Z".into(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![crate::state::Shell {
                     command: None,
                     index: 1,
@@ -5809,6 +5868,7 @@ mod tests {
                 created_at: String::new(),
                 base_commit: None,
                 agent_command: None,
+                obsolete: false,
                 shells: vec![crate::state::Shell {
                     command: None,
                     index: 0,
@@ -6290,5 +6350,69 @@ mod tests {
         assert_eq!(at("old_/").len(), 2, "one folder row per side: {rows:#?}");
         let folder = at("old_/")[0];
         assert!(at(" x")[0] > folder, "x sits under its folder: {rows:#?}");
+    }
+
+    /// An obsolete worktree draws its own glyph and strikes its name
+    /// through; like a merged one, it drops its shell's status.
+    #[test]
+    fn an_obsolete_worktree_is_struck_through_and_settled() {
+        let mut app = seeded_app_with_shell();
+        app.state.repositories[0].worktrees[0].obsolete = true;
+        app.statuses.insert("%1".into(), Status::Waiting);
+
+        let backend = ratatui::backend::TestBackend::new(120, 40);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let rows = buffer_rows(&terminal);
+        let y = rows
+            .iter()
+            .position(|r| r.contains("wt"))
+            .unwrap_or_else(|| panic!("no worktree row: {rows:?}"));
+        let buf = terminal.backend().buffer();
+        let c = &app.theme.colors;
+        let name = &buf[(col_of(&rows[y], "wt") as u16, y as u16)];
+
+        assert!(name.modifier.contains(Modifier::CROSSED_OUT));
+        assert_eq!(name.fg, c.dim);
+        assert!(
+            rows[y].contains(app.cfg.icons.worktree_obsolete.trim_end()),
+            "the obsolete glyph: {:?}",
+            rows[y]
+        );
+        assert!(
+            !rows.iter().any(|r| r.contains(Status::Waiting.label())),
+            "the status is gone from the tree: {rows:?}"
+        );
+    }
+
+    /// A gone directory outranks the mark: the row is broken, not parked.
+    #[test]
+    fn a_deleted_directory_outranks_the_obsolete_mark() {
+        let mut app = seeded_app_with_shell();
+        app.state.repositories[0].worktrees[0].obsolete = true;
+        app.wt_state.insert(
+            std::path::PathBuf::from("/tmp/repo-a-wt"),
+            WorktreeState::Deleted,
+        );
+        let text = render_wide(&mut app);
+        assert!(text.contains(app.cfg.icons.worktree_deleted.trim_end()));
+        assert!(!text.contains(app.cfg.icons.worktree_obsolete.trim_end()));
+    }
+
+    /// Obsolete worktrees render below the rest, and the last of them
+    /// takes the closing guide.
+    #[test]
+    fn obsolete_worktrees_render_at_the_bottom_of_their_repository() {
+        let mut first = worktree_with_shells("first", 0);
+        first.obsolete = true;
+        let mut app = bare_app(vec![first, worktree_with_shells("second", 0)]);
+        let backend = ratatui::backend::TestBackend::new(120, 40);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let rows = buffer_rows(&terminal);
+        let at = |name: &str| rows.iter().position(|r| r.contains(name)).unwrap();
+        assert!(at("second") < at("first"), "obsolete sinks: {rows:#?}");
+        assert!(rows[at("second")].contains("├─"), "{rows:#?}");
+        assert!(rows[at("first")].contains("└─"), "{rows:#?}");
     }
 }

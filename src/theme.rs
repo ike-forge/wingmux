@@ -102,6 +102,9 @@ pub struct ThemeColors {
     /// Unset, it borrows `tree_worktree`, green in every shipped theme.
     #[serde(default)]
     pub worktree_merged: Option<Spec>,
+    /// The obsolete glyph. Unset, it borrows `dim`: the row is muted whole.
+    #[serde(default)]
+    pub worktree_obsolete: Option<Spec>,
     /// The key in a shortcut hint. Unset, it borrows `accent`; a theme sets
     /// it when the hue that suits borders and labels is not the one that
     /// makes a key letter stand out beside body text.
@@ -148,6 +151,7 @@ pub struct ResolvedColors {
     pub status_dead: Color,
     pub status_ended: Color,
     pub worktree_merged: Color,
+    pub worktree_obsolete: Color,
     pub shortcut: Color,
     pub title_bg: Color,
     pub title_fg: Color,
@@ -535,6 +539,7 @@ fn resolve_theme(file: ThemeFile, truecolor: bool, monochrome: bool) -> Result<T
             status_dead: resolve(c.status_dead.unwrap_or(c.dim)),
             status_ended: resolve(c.status_ended.unwrap_or(c.foreground)),
             worktree_merged: resolve(c.worktree_merged.unwrap_or(c.tree_worktree)),
+            worktree_obsolete: resolve(c.worktree_obsolete.unwrap_or(c.dim)),
             shortcut: resolve(c.shortcut.unwrap_or(c.accent)),
             title_bg: resolve(c.title_bg),
             title_fg: resolve(c.title_fg),
@@ -684,6 +689,7 @@ mod tests {
                 ("status_dead", c.status_dead),
                 ("status_ended", c.status_ended),
                 ("worktree_merged", c.worktree_merged),
+                ("worktree_obsolete", c.worktree_obsolete),
                 ("shortcut", c.shortcut),
                 ("selection_bg", c.selection_bg),
             ] {
@@ -740,6 +746,7 @@ mod tests {
                 ("status_dead", c.status_dead),
                 ("status_ended", c.status_ended),
                 ("worktree_merged", c.worktree_merged),
+                ("worktree_obsolete", c.worktree_obsolete),
                 ("shortcut", c.shortcut),
                 ("title_bg", c.title_bg),
                 ("title_fg", c.title_fg),
@@ -950,6 +957,7 @@ mod tests {
                 ("status_idle", c.status_idle.is_some()),
                 ("status_dead", c.status_dead.is_some()),
                 ("worktree_merged", c.worktree_merged.is_some()),
+                ("worktree_obsolete", c.worktree_obsolete.is_some()),
             ] {
                 assert!(!set, "theme {name} must let {role} borrow its base colour");
             }
@@ -1005,6 +1013,7 @@ mod tests {
             assert_eq!(c.status_working, c.foreground, "{name}: working");
             assert_eq!(c.status_idle, c.dim, "{name}: idle");
             assert_eq!(c.status_dead, c.dim, "{name}: dead");
+            assert_eq!(c.worktree_obsolete, c.dim, "{name}: obsolete");
             assert_eq!(
                 c.worktree_merged, c.tree_worktree,
                 "{name}: merged borrows the worktree colour, not plain text"

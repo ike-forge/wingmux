@@ -36,8 +36,8 @@ the same commit as the change.
   keys with no migration path; v4 keeps it.)
 - **`state.json` holds only what nothing else records** (schema v5): per
   worktree path, the name typed in the popup, `created_at`, the fork point
-  (`base_commit`) and the agent picked; plus the hidden repository and
-  folder paths and the view flag. Everything else is rebuilt, because
+  (`base_commit`), the agent picked and the `obsolete` mark; plus the
+  hidden repository and folder paths and the view flag. Everything else is rebuilt, because
   any copy goes stale the moment its source changes:
   - repositories (name, path) from the scope scan;
   - base branch and agent from config on every use (`Config::base_branch_at`,
@@ -881,6 +881,19 @@ duplication docking exists to end.
   shipped theme keeps distinct from the other three (`dead` and `idle`
   both fall back to `dim`, which is `new`), and the row *is* broken: it
   cannot be docked, sent to or previewed, only removed.
+- **Obsolete is a mark, not a git state.** `x` flags a worktree as a dead
+  end (brainstorm, wrong direction, PoC) that stays around for reading
+  until it is deleted. Archiving to a ref or extracting its text was
+  rejected: such worktrees live hours or days, so the mark only changes
+  how the row reads. It is stored as `obsolete` on the worktree record
+  (additive key, no schema bump; marking a hand-made worktree gives it a
+  record) and draws `worktree_obsolete`, a settled row with the name
+  struck through. A gone directory still draws `worktree_deleted`: that row
+  is broken, and saying so outranks the mark. Obsolete worktrees sink
+  below the others through `Repository::worktrees_in_tree_order`, which
+  both the renderer and `App::visible_nodes` walk; the `worktrees` vector
+  keeps its order, so `Sel` indices, marks and expand flags survive a
+  toggle and the cursor follows the worktree it was on.
 - **A settled worktree is muted whole and drops its status.** Once a
   worktree is merged or its directory is gone, the only decision left is
   whether to remove it — what the agent inside was doing is history. So

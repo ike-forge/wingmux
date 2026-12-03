@@ -2,11 +2,11 @@
 //!
 //! `$XDG_STATE_HOME/wingmux/state.json` holds only facts no other system
 //! keeps: per worktree path, the name typed in the popup, when it was created,
-//! the fork point and the agent picked; the repository and folder paths
-//! hidden with `.`; and whether the tree is drawn as folders. Everything else
-//! is rebuilt — repositories from the scan, their base branch and agent from
-//! config and git, worktrees from `git worktree list`, and shells from
-//! `list-panes` on every poll ([`State::sync_shells`]).
+//! the fork point, the agent picked and the obsolete mark; the repository and
+//! folder paths hidden with `.`; and whether the tree is drawn as folders.
+//! Everything else is rebuilt — repositories from the scan, their base branch
+//! and agent from config and git, worktrees from `git worktree list`, and
+//! shells from `list-panes` on every poll ([`State::sync_shells`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -53,6 +53,25 @@ pub struct Repository {
     pub worktrees: Vec<Worktree>,
 }
 
+impl Repository {
+    /// Worktrees in tree order: obsolete ones sink below the rest, each group
+    /// in creation order. Indices stay those of `worktrees`, so selection,
+    /// marks and expand flags are unaffected by a toggle.
+    pub fn worktrees_in_tree_order(&self) -> impl Iterator<Item = (usize, &Worktree)> {
+        let live = self
+            .worktrees
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| !w.obsolete);
+        let obsolete = self
+            .worktrees
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.obsolete);
+        live.chain(obsolete)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Worktree {
     pub name: String,
@@ -67,6 +86,8 @@ pub struct Worktree {
     /// The agent command picked in the new-worktree popup; `None` means
     /// "whatever the repository runs".
     pub agent_command: Option<String>,
+    /// Marked with `x`: a dead end kept around for reading until deleted.
+    pub obsolete: bool,
     pub shells: Vec<Shell>,
 }
 
@@ -79,6 +100,8 @@ struct WorktreeRecord {
     base_commit: Option<String>,
     #[serde(default)]
     agent_command: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    obsolete: bool,
 }
 
 impl Worktree {
@@ -231,6 +254,7 @@ impl State {
                 .map(|r| r.created_at.clone())
                 .unwrap_or_default(),
             base_commit: record.as_ref().and_then(|r| r.base_commit.clone()),
+            obsolete: record.as_ref().is_some_and(|r| r.obsolete),
             agent_command: record.and_then(|r| r.agent_command),
             path,
             shells: Vec::new(),
@@ -246,6 +270,7 @@ impl State {
                 created_at: wt.created_at.clone(),
                 base_commit: wt.base_commit.clone(),
                 agent_command: wt.agent_command.clone(),
+                obsolete: wt.obsolete,
             },
         );
     }
@@ -547,6 +572,7 @@ mod tests {
             created_at: String::new(),
             base_commit: None,
             agent_command: None,
+            obsolete: false,
             shells: vec![],
         }
     }

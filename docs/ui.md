@@ -61,21 +61,26 @@ Icons come from `[icons]` (default preset `nerdfont`): a **folder per
 repository** — `󰝰` open when the row is expanded, `󰉋` closed when it is
 folded, `󰉖` outline when the repository has no worktrees at all — `●` shell,
 and **four glyphs for a
-worktree's state** — `` untouched, `` carrying work the base branch
-does not have, `` all its work merged into the base, `󰗨` its
+worktree's state** — `` untouched, `` carrying work the base branch
+does not have, `` all its work merged into the base, `󰗨` its
 directory gone. "Carrying work" means commits *or* an unclean working
 tree: a worktree an agent has edited but not committed is no longer
 untouched, and a merged worktree picks the glyph back up as soon as
-something is written into it. The four share one padded column, so names
-stay aligned whichever one a row draws. The state is also colour-coded:
-new is dim, ahead is the `waiting` colour, merged is `worktree_merged`
-(green), and a deleted worktree is the `failed` colour — that row is broken, not
-finished. Merged and deleted rows are *settled*: the state glyph keeps its
-colour, the worktree name is dimmed, and the shell's status is dropped from
-the row altogether. Nothing there needs answering any more — the next step
-is deletion — so a leftover `waiting` must not compete with the rows that do
-want you. No patched font? Set
-`preset = "unicode"` for `▣`/`▤`/`▢` and `○`/`◆`/`✓`/`⊘`. Rows carry
+something is written into it. A fifth, `󰀼` **obsolete**, is set rather
+than measured: `x` marks a dead end you keep for reading until you delete
+it, and git is untouched. The five share one padded column, so names stay
+aligned whichever one a row draws. The state is also colour-coded: new is
+dim, ahead is the `waiting` colour, merged is `worktree_merged` (green),
+obsolete is `worktree_obsolete` (dim), and a deleted worktree is the
+`failed` colour — that row is broken, not finished, so a deleted
+directory draws its glyph even on an obsolete worktree. Merged, deleted
+and obsolete rows are *settled*: the state glyph keeps its colour, the
+worktree name is dimmed, and the shell's status is dropped from the row
+altogether. Nothing there needs answering any more — the next step is
+deletion — so a leftover `waiting` must not compete with the rows that do
+want you. An obsolete name is also struck through, and obsolete worktrees
+sink below their repository's other worktrees. No patched font? Set
+`preset = "unicode"` for `▣`/`▤`/`▢` and `○`/`◆`/`✓`/`⊘`/`×`. Rows carry
 meaning in symbols, labels and position as well as colour.
 
 A repository row also shows its main checkout against the upstream, as
@@ -122,6 +127,7 @@ reads as new until it has commits of its own.
 | `worktree_ahead` | `` | `◆` | — | commits not in the base branch, or a dirty tree |
 | `worktree_merged` | `` | `✓` | — | commits all merged into the base, clean tree |
 | `worktree_deleted` | `󰗨` | `⊘` | — | the worktree directory is gone |
+| `worktree_obsolete` | `󰀼` | `×` | — | marked obsolete with `x` |
 | `status_spinner` | `⣾⣷⣯⣟⡿⢿⣻⣽` | same | — | frames cycled while an agent works |
 | `status_waiting` | `󰏤` | `⏸` | — | agent parked at its prompt |
 | `status_blocked` | `󰓛` | `⏹` | — | agent asking for permission |
@@ -146,7 +152,7 @@ reads as new until it has commits of its own.
 | `border` | `rounded` | `rounded` | `rounded` | panel and popup frames |
 
 An empty string draws nothing. `guide_branch`/`guide_last`, the three
-`repository*` states, the three `worktree_*` states and the `status_*` set
+`repository*` states, the five `worktree_*` states and the `status_*` set
 share a rendered column each and are padded to equal width, so names stay
 aligned when one of them is empty. `status_spinner` is one string split into
 frames, one character per animation step, and every frame joins the status
