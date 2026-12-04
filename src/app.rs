@@ -699,6 +699,16 @@ pub struct Confirm {
     pub action: ConfirmAction,
 }
 
+/// Whether a selection anchored on `anchor` can hold `node`: repositories
+/// with repositories, worktrees and shells with each other.
+fn selectable(anchor: Sel, node: Sel) -> bool {
+    match node {
+        Sel::Repository(_) => matches!(anchor, Sel::Repository(_)),
+        Sel::Worktree(..) | Sel::Shell(..) => !matches!(anchor, Sel::Repository(_)),
+        Sel::Hidden | Sel::Folder(..) => false,
+    }
+}
+
 /// A visual selection resolved to what `d` does to it.
 #[derive(Debug, Clone, Default)]
 pub struct Marks {
@@ -2192,8 +2202,12 @@ impl App {
         }
     }
 
+    /// A selection steps over the rows it cannot hold.
     fn move_sel(&mut self, delta: i32) {
-        let nodes = self.visible_nodes();
+        let mut nodes = self.visible_nodes();
+        if let Some(anchor) = self.visual {
+            nodes.retain(|&n| n == self.sel || selectable(anchor, n));
+        }
         if nodes.is_empty() {
             return;
         }
@@ -5005,8 +5019,7 @@ impl App {
         }
     }
 
-    /// The visual range, else the cursor row. A range holds the anchor's kind
-    /// of row only, as [`Self::visual_marks`] does.
+    /// The visual range, else the cursor row.
     fn yank_rows(&self) -> Vec<Sel> {
         let Some(anchor) = self.visual else {
             return vec![self.sel];
@@ -5018,15 +5031,10 @@ impl App {
         ) else {
             return Vec::new();
         };
-        let repositories = matches!(anchor, Sel::Repository(_));
         nodes[a.min(c)..=a.max(c)]
             .iter()
             .copied()
-            .filter(|n| match n {
-                Sel::Repository(_) => repositories,
-                Sel::Worktree(..) | Sel::Shell(..) => !repositories,
-                Sel::Hidden | Sel::Folder(..) => false,
-            })
+            .filter(|&n| selectable(anchor, n))
             .collect()
     }
 
@@ -5935,7 +5943,9 @@ impl App {
         }
         let row = y.saturating_sub(1) as usize; // below the top border
         let nodes = self.visible_nodes();
-        if let Some(sel) = nodes.get(row) {
+        if let Some(sel) = nodes.get(row)
+            && self.visual.is_none_or(|anchor| selectable(anchor, *sel))
+        {
             self.sel = *sel;
             if dbl {
                 self.expand_or_attach();
@@ -8256,6 +8266,41 @@ mod tests {
         let marks = app.visual_marks();
         assert!(marks.repositories.is_empty());
         assert_eq!(marks.worktrees, vec![(0, 0)]);
+    }
+
+    #[test]
+    fn a_worktree_selection_cursor_steps_over_repositories() {
+        let mut app = app_with_shell();
+        let mut second = app.state.repositories[0].clone();
+        second.name = "q".into();
+        app.state.repositories.push(second);
+        app.build_tree_flags();
+        app.repo_expanded = vec![true, true];
+        app.sel = Sel::Worktree(1, 0);
+        press(&mut app, 'v');
+        press(&mut app, 'k');
+        assert!(
+            matches!(app.sel, Sel::Worktree(0, _) | Sel::Shell(0, ..)),
+            "{:?}",
+            app.sel
+        );
+        for _ in 0..5 {
+            press(&mut app, 'k');
+        }
+        assert_eq!(app.sel, Sel::Worktree(0, 0));
+    }
+
+    #[test]
+    fn a_selection_cursor_stops_only_on_rows_of_its_kind() {
+        let mut app = app_with_repositories(3);
+        app.sel = Sel::Repository(1);
+        press(&mut app, 'v');
+        press(&mut app, 'G');
+        assert_eq!(app.sel, Sel::Repository(2));
+        press(&mut app, 'k');
+        press(&mut app, 'k');
+        press(&mut app, 'k');
+        assert_eq!(app.sel, Sel::Repository(0));
     }
 
     #[test]

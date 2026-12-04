@@ -209,12 +209,13 @@ its lowercase key (`t`/`T`, `r`/`R`, `p`/`P`), and `h` is collapse.
 ### Visual selection
 
 The row `v` starts on decides what the selection holds; the two kinds never
-mix.
+mix. The cursor steps over rows the selection cannot hold, and a click on one
+does nothing.
 
 - **Started on a worktree or shell row**: each row in the range gets what its
   own `d` does: a worktree row deletes the worktree, a shell row closes the
   shell (shells of a worktree that goes anyway are not counted twice).
-  Repository rows in the range are skipped.
+  Repository rows are skipped.
 - **Started on a repository row**: only repository rows are marked. `.`
   hides them all — or unhides them, when every one is hidden already — and
   `p`/`P` pull or push them all, after a confirm. `g v G` marks every
@@ -228,7 +229,7 @@ acting on the cursor row alone.
 
 | Key | Meaning | Rule satisfied |
 |---|---|---|
-| `j` / `k` / arrows | extend or shrink | vim motions |
+| `j` / `k` / arrows | extend or shrink, to the next row of the selection's kind | vim motions |
 | `d` | worktree selection: one confirm for everything marked; `f` forces when any worktree is dirty or locked | vim `d` on a selection; confirms, same `y`/`d`/`f` as a single delete |
 | `x` | worktree selection: mark every marked worktree obsolete, or revive them all when every one is | the same key as on one row |
 | `.` | repository selection: hide every marked repository, or unhide them all when none is shown | the same key as on one row |
