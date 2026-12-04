@@ -56,7 +56,7 @@ subtracted), recomputed every frame from the stored viewport.
 | `ctrl-g` | lazygit in the panel beside the tree (in place of the docked agent) on the selected repository (main checkout) or worktree; shell rows use their worktree. Pressed again it focuses lazygit; on quit the agent docks back and the tree reconciles | ctrl layer, because `g` is first-item. Bar entry only when `lazygit` is on PATH; help shows it muted otherwise and the key says it is missing. Not a popup: tmux overlays swallow the prefix |
 | `ctrl-e` | the editor (`editor`, default `nvim`; `vim` when that is not on PATH) in the same panel, the same way: same directory, pressed again it focuses the editor, on quit the agent docks back. One tool holds the panel at a time; the other's key says so | ctrl layer, and the pad's `ctrl-e` = editor too, so the chord means one thing. Bar entry only when an editor is on PATH; help shows it muted otherwise |
 | `ctrl-t` | live theme picker (preview on move, Enter keeps, Esc restores) | ctrl layer; picker lists built-ins first |
-| `y` | copy the selected row's path — the repository's, or the worktree's (shell rows too) — with `tmux set-buffer -w`: the tmux buffer, and the terminal clipboard where tmux forwards it (3.2+, `set-clipboard` not `off`) | vim yank |
+| `y` | copy the selected row's path — the repository's, or the worktree's (shell rows too) — with `tmux set-buffer -w`: the tmux buffer, the terminal clipboard where tmux forwards it (3.2+, `set-clipboard` not `off`), and a clipboard helper (`pbcopy`, `clip.exe`, `wl-copy`, `xclip`). In visual mode, every selected row's, one per line; the selection ends and the cursor returns to the anchor. The taken rows flash instead of a toast | vim yank |
 | `?` | open the grouped help overlay (the palette) | palette key; `?` is never rebound |
 | `Esc` (preview parked) | back to the live tail | leave innermost first |
 | `Esc` (search kept) | end the search | leave innermost first |
@@ -117,7 +117,7 @@ tail — `help ?`, the way to everything that did not fit, sits at that end.
 | `p` | `git pull --rebase` the repository's checkout from its upstream, off the event loop. Works from any row of the repository; the row's sync spinner turns while it runs and the result is a toast. The bar offers it only when the checkout is behind its upstream; the key itself always pulls, since wingmux's divergence may be stale | LazyGit `p` = pull |
 | `P` | `git push` the repository's checkout to its upstream, same mechanics. The bar offers it only when the checkout is ahead of its upstream; the key itself always pushes, since wingmux's divergence may be stale | LazyGit `P` = push |
 | `.` | hide the repository: it folds into the hidden row at the bottom of the tree. On a hidden repository, unhides it. Repository rows only | dotfile convention: `A` → `.A` hides a folder |
-| `v` | start a repository selection: `j`/`k` extend it, `.` hides every marked repository, `p`/`P` pull/push them all | vim visual mode; the anchor's kind is the selection's kind |
+| `v` | start a repository selection: `j`/`k` extend it, `y` copies the paths, `.` hides every marked repository, `p`/`P` pull/push them all | vim visual mode; the anchor's kind is the selection's kind |
 
 `Enter` does not start the shell. It used to, and since `Enter`, `l` and
 `→` all expand, every repository opened to look at its worktrees left a
@@ -203,6 +203,7 @@ its lowercase key (`t`/`T`, `r`/`R`, `p`/`P`), and `h` is collapse.
 | `d` | close this shell (kills its window; the worktree and its other shells stay) | vim `d` destructive, confirms; the object is the selected row |
 | `m` | predefined messages: pick a configured prompt and send it to the shell | mnemonic: messages |
 | `v` | start a visual selection | vim visual mode; the anchor is the row under the cursor |
+| `y` (in the selection) | copy the selected rows' paths | vim yank |
 | `x` | mark the shell's worktree obsolete, or revive it | as `y`, a shell row stands for its worktree |
 
 ### Visual selection

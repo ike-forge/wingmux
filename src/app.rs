@@ -26,6 +26,9 @@ const RECENT_TAIL_LINES: usize = 10;
 /// longer — they are the ones worth reading.
 const TOAST_TTL: Duration = Duration::from_secs(4);
 const TOAST_TTL_ERR: Duration = Duration::from_secs(6);
+/// How long the rows a `y` took stay inverted; the event loop's redraw floor
+/// ends it.
+const FLASH_TTL: Duration = Duration::from_millis(480);
 /// The event loop's redraw floor while a fetch or push runs: under
 /// [`crate::ui::SYNC_SPINNER_FRAME_MS`], so every sync spinner frame is drawn.
 pub(crate) const SYNC_REDRAW_MS: u64 = 50;
@@ -90,6 +93,13 @@ impl Toast {
         let ttl = if self.error { TOAST_TTL_ERR } else { TOAST_TTL };
         self.at.elapsed() >= ttl
     }
+}
+
+/// The rows the last `y` took.
+#[derive(Debug)]
+struct Flash {
+    rows: Vec<Sel>,
+    at: Instant,
 }
 
 /// A node in the repositories/worktrees/shells tree.
@@ -612,6 +622,8 @@ pub enum BarAction {
     VisualCancel,
     /// Delete everything selected (`d` in visual mode).
     DeleteMarked,
+    /// Copy the selected rows' paths (`y` in visual mode).
+    Yank,
     /// Close the selected repository's inline shell.
     CloseRepoShell,
     /// Start (if needed) and dock the selected repository's inline shell.
@@ -811,6 +823,9 @@ pub struct App {
     /// shortcuts-only, so notices are never allowed to become permanent
     /// furniture. Everything also goes to the log.
     message: Option<Toast>,
+    flash: Option<Flash>,
+    /// Off in tests, which must not write the user's clipboard.
+    clipboard_helper: bool,
     /// Interactive boot: scope discovery runs automatically (no prompt).
     /// Off in tests (and irrelevant for a TUI that already booted);
     /// `run()` turns it on.
@@ -1044,6 +1059,8 @@ impl App {
             todo_global_parked: false,
             todo_dirty: None,
             visual: None,
+            flash: None,
+            clipboard_helper: false,
             search: None,
             editor: None,
             remover: Default::default(),
@@ -2124,7 +2141,7 @@ impl App {
     }
 
     /// All visible tree nodes in display order (scope-filtered).
-    fn visible_nodes(&self) -> Vec<Sel> {
+    pub(crate) fn visible_nodes(&self) -> Vec<Sel> {
         let mut v = Vec::new();
         for (top, _) in self.top_rows() {
             v.push(top);
@@ -2327,6 +2344,7 @@ impl App {
             KeyCode::Char('j') | KeyCode::Down => self.move_sel(1),
             KeyCode::Char('k') | KeyCode::Up => self.move_sel(-1),
             KeyCode::Char('v') | KeyCode::Esc => self.visual = None,
+            KeyCode::Char('y') => self.yank(),
             KeyCode::Char('d') if matches!(self.visual, Some(Sel::Repository(_))) => {
                 self.notify("Repositories are not deleted — `.` hides the selection")
             }
@@ -4972,34 +4990,84 @@ impl App {
         }
     }
 
-    /// `y`: the selected row's path into the tmux buffer and the clipboard.
-    /// Shell rows give their worktree's path — the directory they run in.
-    fn yank_path(&mut self) {
-        let folder = match self.sel {
-            Sel::Folder(fi, _) => self.folders.folders.get(fi).map(|f| f.path.clone()),
-            _ => None,
-        };
-        let path = folder.or_else(|| {
-            let repo = self.state.repositories.get(self.sel.repo()?)?;
-            match self.sel {
-                Sel::Worktree(_, wi) | Sel::Shell(_, wi, _) => {
-                    repo.worktrees.get(wi).map(|w| w.path.clone())
-                }
-                _ => Some(repo.path.clone()),
+    /// The path `y` takes from a row. A shell row gives its worktree's: the
+    /// directory it runs in.
+    fn row_path(&self, node: Sel) -> Option<PathBuf> {
+        if let Sel::Folder(fi, _) = node {
+            return self.folders.folders.get(fi).map(|f| f.path.clone());
+        }
+        let repo = self.state.repositories.get(node.repo()?)?;
+        match node {
+            Sel::Worktree(_, wi) | Sel::Shell(_, wi, _) => {
+                repo.worktrees.get(wi).map(|w| w.path.clone())
             }
-        });
-        let Some(path) = path else {
-            return self.notify("Select a folder, repository, worktree or shell to copy its path");
+            _ => Some(repo.path.clone()),
+        }
+    }
+
+    /// The visual range, else the cursor row. A range holds the anchor's kind
+    /// of row only, as [`Self::visual_marks`] does.
+    fn yank_rows(&self) -> Vec<Sel> {
+        let Some(anchor) = self.visual else {
+            return vec![self.sel];
         };
-        let path = path.to_string_lossy().into_owned();
+        let nodes = self.visible_nodes();
+        let (Some(a), Some(c)) = (
+            nodes.iter().position(|n| *n == anchor),
+            nodes.iter().position(|n| *n == self.sel),
+        ) else {
+            return Vec::new();
+        };
+        let repositories = matches!(anchor, Sel::Repository(_));
+        nodes[a.min(c)..=a.max(c)]
+            .iter()
+            .copied()
+            .filter(|n| match n {
+                Sel::Repository(_) => repositories,
+                Sel::Worktree(..) | Sel::Shell(..) => !repositories,
+                Sel::Hidden | Sel::Folder(..) => false,
+            })
+            .collect()
+    }
+
+    /// `y`, as nvim's: the rows' paths into the tmux buffer and the clipboard,
+    /// the selection spent, the cursor back on the anchor, the rows flashed.
+    fn yank(&mut self) {
+        let rows = self.yank_rows();
+        let mut paths: Vec<String> = rows
+            .iter()
+            .filter_map(|&n| self.row_path(n))
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        // A worktree and its shells share one path.
+        paths.dedup();
+        if paths.is_empty() {
+            return self.notify("Select a folder, repository, worktree or shell to copy its path");
+        }
+        let text = paths.join("\n");
         let res = match self.tmux.as_ref() {
-            Some(t) => t.copy(&path),
+            Some(t) => t.copy(&text),
             None => return self.notify_err("Copying needs tmux"),
         };
-        match res {
-            Ok(()) => self.notify(format!("Copied {path}")),
-            Err(e) => self.notify_err(format!("Copy failed: {e}")),
+        if let Err(e) = res {
+            return self.notify_err(format!("Copy failed: {e}"));
         }
+        if self.clipboard_helper {
+            crate::clipboard::hand_off(&text);
+        }
+        if let Some(anchor) = self.visual.take() {
+            self.sel = anchor;
+        }
+        self.flash = Some(Flash {
+            rows,
+            at: Instant::now(),
+        });
+    }
+
+    pub(crate) fn flashed(&self, node: Sel) -> bool {
+        self.flash
+            .as_ref()
+            .is_some_and(|f| f.at.elapsed() < FLASH_TTL && f.rows.contains(&node))
     }
 
     fn on_key_normal(&mut self, key: KeyEvent) {
@@ -5020,7 +5088,7 @@ impl App {
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('n') => self.search_step(true),
             KeyCode::Char('N') => self.search_step(false),
-            KeyCode::Char('y') => self.yank_path(),
+            KeyCode::Char('y') => self.yank(),
             KeyCode::Char('w') => self.open_new_worktree(),
             KeyCode::Char('a') => self.open_add_shell(),
             KeyCode::Char('m') => self.open_messages(),
@@ -5895,6 +5963,7 @@ impl App {
             BarAction::DeleteShell => self.confirm_delete_shell(),
             BarAction::VisualStart => self.start_visual(),
             BarAction::VisualCancel => self.visual = None,
+            BarAction::Yank => self.yank(),
             BarAction::DeleteMarked => self.confirm_delete_marked(),
             BarAction::CloseRepoShell => {
                 if let Sel::Repository(ri) = self.sel {
@@ -6145,6 +6214,7 @@ pub fn run(cfg: Config, theme: Theme, tmux: Tmux, watch: crate::config::ConfigWa
     let mut app = App::new(cfg, theme, Some(tmux));
     app.config_watch = Some(watch);
     app.interactive_boot = true;
+    app.clipboard_helper = true;
     app.auto_fetch = app.cfg.sync.fetch_on_startup;
     if app.cfg.defaults.agent_hooks {
         match crate::hooks::Instrumentation::prepare() {
@@ -7478,6 +7548,15 @@ mod tests {
             app.sel = Sel::Worktree(0, 0);
             app.on_key(key(KeyCode::Char('y'), false));
             assert_eq!(buffer(&app), "/tmp/p/.wingmux-worktrees/p/wt");
+            assert!(app.flashed(app.sel));
+            assert!(app.toast().is_none(), "the flash is the feedback");
+
+            app.sel = Sel::Repository(0);
+            app.on_key(key(KeyCode::Char('v'), false));
+            app.on_key(key(KeyCode::Char('j'), false));
+            app.on_key(key(KeyCode::Char('y'), false));
+            assert_eq!(buffer(&app), "/tmp/p", "the anchor's kind of row only");
+            assert_eq!((app.visual, app.sel), (None, Sel::Repository(0)));
         });
     }
 

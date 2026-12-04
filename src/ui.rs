@@ -4,7 +4,7 @@
 //! a colour.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{
@@ -1300,11 +1300,37 @@ fn draw_tree(f: &mut Frame, area: Rect, app: &App) {
     let block = panel_block(theme, &app.cfg.icons, &title, true, app.focused);
     let list = List::new(items)
         .block(block)
-        .highlight_style(bg(theme.selection_bg))
+        .highlight_style(if app.flashed(app.sel) {
+            Style::default()
+        } else {
+            bg(theme.selection_bg)
+        })
         .highlight_symbol(format!("{} ", ic.cursor));
     let mut state = ListState::default();
     state.select(sel_row);
     f.render_stateful_widget(list, area, &mut state);
+    flash_rows(f, area, app, state.offset());
+}
+
+/// Inverts the rows a `y` took, over the drawn tree: one colour, as span
+/// colours would each become their own background.
+fn flash_rows(f: &mut Frame, area: Rect, app: &App, offset: usize) {
+    let inner = area.inner(Margin::new(1, 1));
+    let nodes = app.visible_nodes();
+    for (node, y) in nodes
+        .into_iter()
+        .skip(offset)
+        .zip(inner.top()..inner.bottom())
+    {
+        if !app.flashed(node) {
+            continue;
+        }
+        for x in inner.left()..inner.right() {
+            let cell = &mut f.buffer_mut()[(x, y)];
+            cell.fg = app.theme.colors.foreground;
+            cell.modifier = Modifier::REVERSED;
+        }
+    }
 }
 
 /// The row hidden repositories fold into. The folder glyph carries the
@@ -1674,7 +1700,7 @@ pub(crate) fn bar_entries(app: &App) -> Vec<(Hint, BarAction)> {
         } else {
             "hide"
         };
-        let mut v = vec![(h(word, "."), ToggleHidden)];
+        let mut v = vec![(h("copy", "y"), Yank), (h(word, "."), ToggleHidden)];
         // As on one row: only when the last fetch counted something to do.
         let marks = app.sync_marks();
         if marks.iter().any(|&ri| app.pullable(ri)) {
@@ -1688,7 +1714,7 @@ pub(crate) fn bar_entries(app: &App) -> Vec<(Hint, BarAction)> {
     }
     if app.visual.is_some() {
         let marks = app.visual_marks();
-        let mut v = vec![(h("delete", "d"), DeleteMarked)];
+        let mut v = vec![(h("copy", "y"), Yank), (h("delete", "d"), DeleteMarked)];
         if !marks.worktrees.is_empty() {
             let all = marks.worktrees.iter().all(|&(ri, wi)| {
                 app.state
@@ -2117,6 +2143,7 @@ pub(crate) const HELP_GROUPS: &[HelpGroup] = &[
                     "copy path",
                     "folder, repository or worktree",
                     "tmux buffer + clipboard",
+                    "the selection after v",
                 ],
             ),
             (&["`"], &["folder view", "flat list or folders"]),
@@ -2164,6 +2191,7 @@ pub(crate) const HELP_GROUPS: &[HelpGroup] = &[
                     "select repositories",
                     "j/k extends, g v G takes all",
                     ". hides them all",
+                    "y copies their paths",
                     "p pull all, P push all (confirm with P)",
                 ],
             ),
