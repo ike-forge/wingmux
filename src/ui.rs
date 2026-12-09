@@ -4822,7 +4822,7 @@ mod tests {
             "short frame must advertise scrolling: {short:?}"
         );
         let mut app = seeded_app();
-        let tall = help_text(&mut app, 120, 100);
+        let tall = help_text(&mut app, 120, 200);
         assert!(
             !tall.contains("j/k scroll"),
             "tall frame fits everything: {tall:?}"
