@@ -11,6 +11,9 @@ targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-da
 install-path = "CARGO_HOME"
 install-updater = false
 dispatch-releases = true
+# release.yml retries its tap push by hand, so `dist generate` leaves it alone;
+# drop this line, regenerate, then reapply the retry to pick up dist changes.
+allow-dirty = ["ci"]
 
 [dist.github-custom-runners]
 aarch64-unknown-linux-gnu = "ubuntu-24.04-arm"

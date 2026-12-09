@@ -39,7 +39,8 @@ Run the `Prepare release` workflow on `main` (default: next patch; pick
 `Cargo.toml`, tags, and dispatches `release.yml` (cargo-dist), which builds
 the four targets, creates the GitHub release and pushes the formula to
 `ike-forge/homebrew-tap` (needs the `HOMEBREW_TAP_TOKEN` secret).
-`release.yml` is generated: edit `dist-workspace.toml`, run `dist generate`.
+`release.yml` is generated, plus a hand-edited retry of the tap push; see
+`allow-dirty` in `dist-workspace.toml` before regenerating.
 
 ## Definition of done
 

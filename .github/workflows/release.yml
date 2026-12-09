@@ -326,7 +326,13 @@ jobs:
             git add "Formula/${filename}"
             git commit -m "${name} ${version}"
           done
-          git push
+          # Sibling repos release into the same tap and each touches only its own
+          # formula, so a rejected push rebases cleanly. Hand edit: allow-dirty.
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
 
   announce:
     needs:
