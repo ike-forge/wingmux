@@ -5084,11 +5084,11 @@ impl App {
         }
         match key.code {
             KeyCode::Char('v') => self.start_visual(),
-            // Innermost first: Esc leaves the parked preview before it
-            // leaves the app. `q` stays the unconditional quit.
+            // Innermost first: the parked preview, then the kept search.
+            // Never a quit: `Esc` pressed once too often must not end the app.
             KeyCode::Esc if self.preview_offset() > 0 => self.preview_live(),
             KeyCode::Esc if self.search.is_some() => self.search = None,
-            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('j') | KeyCode::Down => self.move_sel(1),
             KeyCode::Char('k') | KeyCode::Up => self.move_sel(-1),
             KeyCode::Char('h') | KeyCode::Left => self.collapse_or_up(),
@@ -10571,10 +10571,9 @@ mod tests {
     }
 
     /// Esc is innermost-first: while the preview is parked in its
-    /// scrollback it drops back to the live tail rather than quitting the
-    /// dashboard. At the live tail Esc still quits.
+    /// scrollback it drops back to the live tail. It never quits.
     #[test]
-    fn esc_resumes_the_live_tail_before_it_quits() {
+    fn esc_resumes_the_live_tail_and_never_quits() {
         let mut app = app_with_preview(200);
         app.on_mouse(wheel(MouseEventKind::ScrollUp));
         assert_eq!(app.preview_offset(), 3);
@@ -10584,7 +10583,7 @@ mod tests {
         assert_eq!(app.preview_offset(), 0, "back to the live tail");
 
         app.on_key(key(KeyCode::Esc, false));
-        assert!(app.quit, "Esc at the live tail still quits");
+        assert!(!app.quit, "Esc at the live tail does nothing");
     }
 
     /// `q` is the unconditional quit — a parked preview never holds it up.
@@ -10614,8 +10613,7 @@ mod tests {
     }
 
     /// A preview that is not on screen cannot be parked: below the split
-    /// tier the panel is gone, and an `Esc` that quietly refused to quit
-    /// would have nothing on screen to explain itself.
+    /// tier the panel is gone.
     #[test]
     fn a_hidden_preview_is_never_parked() {
         let mut app = app_with_preview(200);
@@ -10625,10 +10623,7 @@ mod tests {
         app.viewport = (30, 20); // tree-only tier: no preview panel
         assert_eq!(app.preview_offset(), 0, "no panel, nothing parked");
         app.on_key(key(KeyCode::Esc, false));
-        assert!(
-            app.quit,
-            "Esc quits when there is no parked preview to leave"
-        );
+        assert!(!app.quit, "Esc never quits");
     }
 
     /// Clicks outside the tree column do nothing.

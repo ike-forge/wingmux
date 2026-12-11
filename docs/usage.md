@@ -28,7 +28,7 @@ Every action in full. The rule behind each key is in [`shortcuts.md`](shortcuts.
 | `` ` `` | **folder view** — switch between the flat list and the repositories grouped by folder. Folders without repositories have no row, and a folder holding only one folder is merged with it (`a/b/c`). Hides carry over between the views; the choice is kept in the state file |
 | `R` | **reset the layout** — the dashboard's strip, every agent window and every holder back to their default proportions, after a stray drag or `resize-pane` pulled them out of shape. Nothing is undocked |
 | `?` | help overlay (grouped, scrollable: `j`/`k`, `PgUp`/`PgDn`) |
-| `q` / `Esc` / `ctrl-c` | quit (ctrl-c works from any state) |
+| `q` / `ctrl-c` | quit (ctrl-c works from any state); `Esc` never quits |
 | `Esc` / `q` / `Enter` (startup) | dismiss the startup diagnostics overlay (shown when config problems were dropped at load) |
 
 Mouse: click a row selects, double-click opens (same as `Enter`), the wheel

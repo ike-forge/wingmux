@@ -2271,7 +2271,7 @@ pub(crate) const HELP_GROUPS: &[HelpGroup] = &[
             ),
             (&["ctrl-t"], &["change theme", "live picker"]),
             (&["?"], &["this help", "palette"]),
-            (&["q", "Esc"], &["quit"]),
+            (&["q"], &["quit"]),
             (&["ctrl-c"], &["quit from any state"]),
         ],
     ),

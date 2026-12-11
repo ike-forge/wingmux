@@ -60,7 +60,7 @@ subtracted), recomputed every frame from the stored viewport.
 | `?` | open the grouped help overlay (the palette) | palette key; `?` is never rebound |
 | `Esc` (preview parked) | back to the live tail | leave innermost first |
 | `Esc` (search kept) | end the search | leave innermost first |
-| `q` / `Esc` | quit | "do not rebind these" |
+| `q` | quit; `Esc` never quits, matching seeek and LazyDB | "do not rebind these" |
 | `ctrl-c` | quit from ANY state (even inside a popup / text input) | accessibility: quit always; consumed before mode handlers |
 
 ### Theme picker (opened with `ctrl-t`)
