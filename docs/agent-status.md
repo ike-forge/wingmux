@@ -41,7 +41,10 @@ given.
 A hook-reported state is trusted for up to 60 seconds past its own
 timestamp unconditionally; past that, it is only overridden if the pane's
 own tail *also* looks like a prompt — a mid-turn agent, however long its
-turn runs, is never second-guessed on age alone. This adds one status the
+turn runs, is never second-guessed on age alone. A reported `working` also ends
+once the footer's *esc to interrupt* hint is gone (after a 3-second grace):
+an interrupted turn, or one ended by an API error, fires no hook, so the
+pane reads `waiting` instead of staying `working`. This adds one status the
 regex ladder alone cannot express:
 
 - **`blocked`** — the agent needs **you**, right now (a permission

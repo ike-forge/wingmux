@@ -90,6 +90,16 @@ impl Compiled {
 /// `waiting` pattern). Either condition alone is the wrong rule.
 const OVERLAY_STALE_AFTER_SECS: u64 = 60;
 
+/// Claude and Codex both show this in their footer for exactly as long as a
+/// turn runs. Its absence ends a `working` overlay no hook ended (Esc, API
+/// error); the last-line rule above misses those because the footer, not
+/// the prompt, is the pane's last line.
+const BUSY_HINT: &str = "esc to interrupt";
+
+/// Grace after a hook before a missing [`BUSY_HINT`] counts: the footer
+/// redraws after `UserPromptSubmit` fires.
+const BUSY_HINT_GRACE_SECS: u64 = 3;
+
 fn compile_all(list: &[String]) -> Vec<Regex> {
     list.iter()
         .filter_map(|p| match Regex::new(p) {
@@ -127,7 +137,14 @@ pub fn classify(patterns: &Compiled, tail: &str, pane: Option<&PaneInfo>) -> Sta
     if !is_shell_command(&pane.current_command)
         && let Some(o) = crate::hooks::Overlay::parse(&pane.overlay_raw)
     {
-        let stale = crate::hooks::now_secs().saturating_sub(o.at) > OVERLAY_STALE_AFTER_SECS;
+        let age = crate::hooks::now_secs().saturating_sub(o.at);
+        if o.status == Status::Working
+            && age > BUSY_HINT_GRACE_SECS
+            && !tail.to_lowercase().contains(BUSY_HINT)
+        {
+            return Status::Waiting;
+        }
+        let stale = age > OVERLAY_STALE_AFTER_SECS;
         let tail_looks_idle = any_match(&patterns.waiting, last_line);
         // See OVERLAY_STALE_AFTER_SECS: only fall through to the ladder
         // when BOTH hold — otherwise a legitimate mid-turn agent would get
@@ -322,7 +339,7 @@ mod tests {
         assert_eq!(
             classify(
                 &p,
-                "Error: boom",
+                "Error: boom · esc to interrupt",
                 Some(&pane_with("claude", false, "working:99"))
             ),
             Status::Working
@@ -383,7 +400,7 @@ mod tests {
         assert_eq!(
             classify(
                 &p,
-                "Thinking...\n❯",
+                "Thinking… · esc to interrupt\n❯",
                 Some(&pane_with("claude", false, &overlay))
             ),
             Status::Waiting,
@@ -428,6 +445,34 @@ mod tests {
             Status::Working,
             "a fresh overlay must win even when the tail looks prompt-shaped"
         );
+    }
+
+    /// Esc ends a turn without a hook: the working overlay must yield once
+    /// the footer's busy hint is gone, however fresh the overlay is.
+    #[test]
+    fn a_working_overlay_without_the_busy_hint_reads_waiting() {
+        let p = c(&["●"], &["❯"], &["Error:"]);
+        let at = crate::hooks::now_secs().saturating_sub(BUSY_HINT_GRACE_SECS + 1);
+        let pane = pane_with("claude", false, &format!("working:{at}"));
+        let interrupted = "● Bash(cargo test)\n  ⎿  Interrupted · What should Claude do instead?\n\
+                           ❯ \n  ⏵⏵ auto mode on (shift+tab to cycle)";
+        assert_eq!(classify(&p, interrupted, Some(&pane)), Status::Waiting);
+
+        let busy = "● Bash(cargo test)\n✢ Marinating… (15s)\n❯ \n\
+                    ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt";
+        assert_eq!(classify(&p, busy, Some(&pane)), Status::Working);
+
+        let codex = "• Working (5s • Esc to interrupt)\n›";
+        assert_eq!(classify(&p, codex, Some(&pane)), Status::Working);
+    }
+
+    /// Inside the grace the footer may not have redrawn yet.
+    #[test]
+    fn a_just_set_working_overlay_survives_a_missing_busy_hint() {
+        let p = c(&[], &["❯"], &[]);
+        let at = crate::hooks::now_secs();
+        let pane = pane_with("claude", false, &format!("working:{at}"));
+        assert_eq!(classify(&p, "❯ fix it", Some(&pane)), Status::Working);
     }
 
     #[test]
