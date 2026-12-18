@@ -94,6 +94,9 @@ const OVERLAY_STALE_AFTER_SECS: u64 = 60;
 /// turn runs. Its absence ends a `working` overlay no hook ended (Esc, API
 /// error); the last-line rule above misses those because the footer, not
 /// the prompt, is the pane's last line.
+///
+/// Fragile: scraped UI copy, not an API. Expect it to break when either CLI
+/// rewords or moves its footer; the pane then reads `waiting` mid-turn.
 const BUSY_HINT: &str = "esc to interrupt";
 
 /// Grace after a hook before a missing [`BUSY_HINT`] counts: the footer
